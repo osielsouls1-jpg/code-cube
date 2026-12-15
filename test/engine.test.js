@@ -79,3 +79,9 @@ test('adding a wall leaves the rest of the file exactly as it was', () => {
   const doc = 's = """a\n\n\n\n\n\nb"""\nimport os\n\n\n\n\n\ndef one():\n    return """x\n\n\n\n\ny"""\n\nif True:\n    one()\n', M = E.analyze(doc, 'py'), out = E.addFn(M, 'def two():\n    pass'); for (const part of ['s = """a\n\n\n\n\n\nb"""\nimport os\n\n\n\n\n\ndef one():\n    return """x\n\n\n\n\ny"""', 'if True:\n    one()\n']) assert.ok(out.includes(part), out); assert.ok(out.indexOf('def two') > out.indexOf('def one') && out.indexOf('def two') < out.indexOf('if True'));
   assert.equal(E.addFn(E.analyze('', 'py'), 'def a():\n    pass'), 'def a():\n    pass\n'); assert.equal(E.addFn(E.analyze('', 'js'), 'function a() {\n}'), 'function a() {\n}\n'); assert.equal(E.addFn(E.analyze('def a(): pass', 'py'), 'def b(): pass'), 'def a(): pass\n\n\ndef b(): pass\n'); assert.equal(E.addFn(E.analyze('a()\n', 'js'), 'function a() {\n}'), 'a()\n\nfunction a() {\n}\n');
 });
+test('tabs stay tabs, and lines you did not touch keep every space', () => {
+  const py = 'class A:\n\tdef b(self):\n\t\tif self:\n\t\t\treturn 1\n\t\n\t\treturn 2\n\n\tdef c(self):\n\t\treturn self.b()\n', M = E.analyze(py, 'py');
+  for (const n of M.nodes) if (n.text) assert.equal(E.replaceNode(M, n.id, n.text), py, n.name); const b = M.nodes.find(n => n.name === 'b'); assert.ok(b.text.startsWith('def b(self):\n\tif self:'));
+  assert.equal(E.replaceNode(M, b.id, b.text.replace('return 2', 'x = 2\nreturn x'.replace('\n', '\n\t'))), py.replace('\t\treturn 2', '\t\tx = 2\n\t\treturn x'));
+  const js = 'class A {\n\tb() {\n\t\treturn 1\n\t}\n}\n', J = E.analyze(js, 'js'), k = J.nodes.find(n => n.name === 'b'); assert.equal(E.replaceNode(J, k.id, k.text.replace('1', '3')), js.replace('1', '3'));
+});
