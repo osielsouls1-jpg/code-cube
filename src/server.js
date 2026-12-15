@@ -24,7 +24,7 @@ function serve(first, { port, host = '127.0.0.1', log = () => { }, limit, root =
   const desk = new Map(), idOf = f => path.relative(root, f).split(path.sep).join('/');
   const lay = (id, doc) => {
     const d = { id, doc, waiting: new Set() }, wake = () => { for (const w of [...d.waiting]) w(); };
-    const off = doc.on(wake), unwatch = doc.watch(what => log(what === 'gone' ? `${doc.name} was deleted. Saving will create it again.` : `${doc.name} changed outside. The cube follows.`));
+    const off = doc.on(wake), unwatch = doc.watch(what => log(what === 'gone' ? `${doc.name} was deleted. Reopen or restore it before saving.` : `${doc.name} changed outside. The cube follows.`));
     d.end = () => { off(); unwatch(); wake(); }; desk.set(id, d); return d;
   };
   const start = lay(idOf(first.shown), first), files = () => only ? [start.id] : idsIn(root, first.shown);
@@ -52,7 +52,7 @@ function serve(first, { port, host = '127.0.0.1', log = () => { }, limit, root =
         waiting.add(go); t = setTimeout(go, 25000); res.on('close', () => { waiting.delete(go); clearTimeout(t); }); return;
       }
       if (what === 'POST /api/save') {
-        const b = await body(req); if (typeof b.text !== 'string' || typeof b.base !== 'string') return json(res, 400, { error: 'Nothing to save.' });
+        const b = await body(req); if (typeof b.text !== 'string' || typeof b.base !== 'string' || !/^[a-f0-9]{64}$/.test(b.base)) return json(res, 400, { error: 'Nothing to save.' });
         const r = doc.save(b.text, b.base); log(r.ok ? `Saved ${doc.name}.` : `${doc.name} had already changed, so nothing was overwritten.`); return json(res, r.ok ? 200 : 409, r.ok ? { ok: true, hash: r.hash } : { ok: false, ...now(doc) });
       }
       if (what === 'POST /api/run') {

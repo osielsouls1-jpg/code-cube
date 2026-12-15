@@ -54,7 +54,7 @@ class Term {
   }
   listen() {
     this.offDoc = this.doc.on(() => { if (this.doc.hash !== this.base && !this.saving) { this.undo = []; this.load(this.doc.text); this.say('The file changed outside. This is the new version.'); } });
-    this.offWatch = this.doc.watch(w => { if (w === 'gone') this.say(`${this.doc.name} was deleted. Saving will create it again.`); });
+    this.offWatch = this.doc.watch(w => { if (w === 'gone') this.say(`${this.doc.name} was deleted. Reopen or restore it before saving.`); });
   }
   enter() { this.up = true; this.stdin.setRawMode?.(true); this.stdin.setEncoding?.('utf8'); this.stdin.on('data', this.onData); this.stdin.resume(); this.stdout.write('\x1b[?1049h\x1b[?25l\x1b[?7l' + (this.mouse ? '\x1b[?1000h\x1b[?1006h' : '') + '\x1b[2J'); this.s.was = null; }
   leave() { if (!this.up) return; this.up = false; this.stdin.removeListener('data', this.onData); try { this.stdin.setRawMode?.(false); } catch { } this.stdin.pause(); const bye = (this.mouse ? '\x1b[?1006l\x1b[?1000l' : '') + '\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l'; if (this.stdout === process.stdout) try { fs.writeSync(1, bye); } catch { this.stdout.write(bye); } else this.stdout.write(bye); }
@@ -249,7 +249,7 @@ class Term {
     if (after === null || (r && (r.error || r.status === 127 || r.status === 126 || (win && r.status && same)))) return this.say(`Couldn't open the editor (${ed}). Set EDITOR to one you have, like ${win ? 'notepad' : 'nano'}.`, 0);
     if (same) return this.say('No changes.');
     /* the file may have moved on while the editor was open: put this wall into the newest version */
-    try { this.doc.read(); } catch { /* gone or unreadable right now: saving will say so or create it again */ } if (this.doc.hash !== this.base) this.load(this.doc.text);
+    try { this.doc.read(); } catch { /* gone or unreadable right now: saving will report the problem */ } if (this.doc.hash !== this.base) this.load(this.doc.text);
     const M = this.M, twin = E.twinOf(M, old, n);
     this.commit(twin ? E.replaceNode(M, twin.id, after) : E.addFn(M, after), `Saved ${n.id ? n.name : 'the front wall'} to ${this.doc.name}.`);
   }

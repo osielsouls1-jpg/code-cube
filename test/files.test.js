@@ -21,7 +21,7 @@ test('keeps every version it replaces, and leaves no scraps behind', () => {
 test('saves through a link instead of replacing it', { skip: win }, () => {
   const f = put('d.js', 'a\n'), l = path.join(dir, 'link.js'); fs.symlinkSync(f, l); const d = new Doc(l); d.save('b\n', d.hash); assert.ok(fs.lstatSync(l).isSymbolicLink()); assert.equal(fs.readFileSync(f, 'utf8'), 'b\n');
 });
-test('creates the file again if it was deleted while open', () => { const f = put('e.js', 'a\n'), d = new Doc(f); fs.unlinkSync(f); assert.ok(d.save('b\n', d.hash).ok); assert.equal(fs.readFileSync(f, 'utf8'), 'b\n'); });
+test('does not recreate the file if it was deleted while open', () => { const f = put('e.js', 'a\n'), d = new Doc(f); fs.unlinkSync(f); assert.throws(() => d.save('b\n', d.hash), /deleted/); assert.equal(fs.existsSync(f), false); });
 test('a read-only file gives a clear message and stays as it was', { skip: win || process.getuid?.() === 0 }, () => { const f = put('ro/f.js', 'a\n'); fs.chmodSync(f, 0o444); fs.chmodSync(path.dirname(f), 0o555); const d = new Doc(f); assert.throws(() => d.save('b\n', d.hash), /permission/); fs.chmodSync(path.dirname(f), 0o755); assert.equal(fs.readFileSync(f, 'utf8'), 'a\n'); });
 test('refuses files it could damage', () => {
   assert.throws(() => new Doc(path.join(dir, 'none.js')), /no file called/); assert.throws(() => new Doc(put('bin.js', Buffer.from([1, 0, 2]))), /text file/); assert.throws(() => new Doc(put('latin.js', Buffer.from([0x61, 0xe9, 0x62]))), /UTF-8/);
