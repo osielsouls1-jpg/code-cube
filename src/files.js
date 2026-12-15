@@ -4,8 +4,8 @@ const fs = require('fs'), path = require('path'), os = require('os'), crypto = r
 const { detect } = require('./engine.js');
 
 const MAX = 2 * 1024 * 1024, KEEP = 30;
-const JS = ['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.mts', '.cts'], PY = ['.py', '.pyw'];
-const OTHER = /\.(java|c|h|cc|cpp|hpp|cs|go|rs|rb|php|swift|kt|kts|scala|lua|pl|r|dart|sh|bash|zsh|sql|html?|css|scss|json|ya?ml|toml|xml|md|txt|vue|svelte)$/i;
+const JS = ['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.mts', '.cts'], PY = ['.py', '.pyw'], PAGE = ['.html', '.htm'];
+const OTHER = /\.(java|c|h|cc|cpp|hpp|cs|go|rs|rb|php|swift|kt|kts|scala|lua|pl|r|dart|sh|bash|zsh|sql|css|scss|json|ya?ml|toml|xml|md|txt|vue|svelte)$/i;
 const hash = s => crypto.createHash('sha256').update(s).digest('hex').slice(0, 24);
 
 class CubeError extends Error { }
@@ -16,9 +16,10 @@ function langOf(file, text, forced) {
   const ext = path.extname(file).toLowerCase();
   if (PY.includes(ext)) return 'py';
   if (JS.includes(ext)) return 'js';
+  if (PAGE.includes(ext)) return 'html';
   const bang = /^#!.*\b(python|node|bun|deno)/.exec(text);
   if (bang) return bang[1] === 'python' ? 'py' : 'js';
-  if (OTHER.test(file)) oops(`Code Cube reads JavaScript and Python so far, so it can't build walls from ${path.basename(file)}.\nIf it really is one of those, add --lang js or --lang py.`);
+  if (OTHER.test(file)) oops(`Code Cube reads JavaScript, Python and web pages so far, so it can't build walls from ${path.basename(file)}.\nIf it really is one of those, add --lang js, --lang py or --lang html.`);
   return undefined;
 }
 
@@ -134,17 +135,23 @@ class Doc {
   }
 }
 
-/* Code files in a folder, two levels down at most, newest first. */
+/* Code files in a folder, a few levels down at most, newest first. */
 function listCode(dir, limit = 60) {
-  const out = [], skip = /^(node_modules|\.|__pycache__|venv|env|dist|build|site-packages)/;
-  const walk = (d, deep) => {
+  const out = [], skip = /^(node_modules|\.|__pycache__|venv|env|dist|build|site-packages|coverage|vendor)/;
+  let seen = 0; const walk = (d, deep) => {
     let k; try { k = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
     for (const f of k) {
       if (skip.test(f.name)) continue; const p = path.join(d, f.name);
-      if (f.isDirectory()) { if (deep < 2) walk(p, deep + 1); } else if ([...JS, ...PY].includes(path.extname(f.name).toLowerCase()) && !/\.min\.js$/.test(f.name)) { try { const st = fs.statSync(p); if (st.size <= MAX) out.push([st.mtimeMs, p]); } catch { } }
+      if (f.isDirectory()) { if (deep < 4 && seen++ < 400) walk(p, deep + 1); } else if ([...JS, ...PY, ...PAGE].includes(path.extname(f.name).toLowerCase()) && !/\.min\.js$/.test(f.name)) { try { const st = fs.statSync(p); if (st.size <= MAX) out.push([st.mtimeMs, p]); } catch { } }
     }
   };
   walk(dir, 0); return out.sort((a, b) => b[0] - a[0]).slice(0, limit).map(x => x[1]);
 }
 
-module.exports = { Doc, CubeError, listCode, langOf, home, hash, MAX };
+/* the same list as paths from the folder: the folder's own files first, then folder by folder */
+function idsIn(dir, first) {
+  const id = f => path.relative(dir, f).split(path.sep).join('/'), l = listCode(dir, 300).map(id), me = id(first); if (!l.includes(me)) l.push(me);
+  const at = f => [path.posix.dirname(f), path.posix.basename(f)]; return l.sort((a, b) => { const [x, p] = at(a), [y, q] = at(b); return (x === '.' ? -1 : 0) - (y === '.' ? -1 : 0) || x.localeCompare(y) || p.localeCompare(q); });
+}
+
+module.exports = { Doc, CubeError, listCode, idsIn, langOf, home, hash, MAX };

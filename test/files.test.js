@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('fs'), path = require('path'), os = require('os');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cube-files-')); process.env.CODECUBE_HOME = path.join(dir, 'home');
-const { Doc, listCode } = require('../src/files.js'), win = process.platform === 'win32';
+const { Doc, listCode, idsIn } = require('../src/files.js'), win = process.platform === 'win32';
 const put = (n, b) => { const f = path.join(dir, n); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, b); return f; };
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -25,10 +25,11 @@ test('creates the file again if it was deleted while open', () => { const f = pu
 test('a read-only file gives a clear message and stays as it was', { skip: win || process.getuid?.() === 0 }, () => { const f = put('ro/f.js', 'a\n'); fs.chmodSync(f, 0o444); fs.chmodSync(path.dirname(f), 0o555); const d = new Doc(f); assert.throws(() => d.save('b\n', d.hash), /permission/); fs.chmodSync(path.dirname(f), 0o755); assert.equal(fs.readFileSync(f, 'utf8'), 'a\n'); });
 test('refuses files it could damage', () => {
   assert.throws(() => new Doc(path.join(dir, 'none.js')), /no file called/); assert.throws(() => new Doc(put('bin.js', Buffer.from([1, 0, 2]))), /text file/); assert.throws(() => new Doc(put('latin.js', Buffer.from([0x61, 0xe9, 0x62]))), /UTF-8/);
-  assert.throws(() => new Doc(put('big.js', Buffer.alloc(2 * 1024 * 1024 + 1, 97))), /2 MB/); assert.throws(() => new Doc(put('x.go', 'package main')), /JavaScript and Python/); assert.equal(new Doc(path.join(dir, 'x.go'), { lang: 'js' }).lang, 'js'); assert.equal(new Doc(put('tool', '#!/usr/bin/env python3\nprint(1)\n')).lang, 'py');
+  assert.throws(() => new Doc(put('big.js', Buffer.alloc(2 * 1024 * 1024 + 1, 97))), /2 MB/); assert.throws(() => new Doc(put('x.go', 'package main')), /JavaScript, Python and web pages/); assert.equal(new Doc(path.join(dir, 'x.go'), { lang: 'js' }).lang, 'js'); assert.equal(new Doc(put('tool', '#!/usr/bin/env python3\nprint(1)\n')).lang, 'py');
 });
 test('notices changes made by other programs', async () => {
   const f = put('w.js', 'a\n'), d = new Doc(f); let n = 0; d.on(() => n++); const seen = []; const off = d.watch(w => seen.push(w), 30); fs.writeFileSync(f, 'bb\n'); await wait(() => n === 1); assert.equal(d.text, 'bb\n'); fs.unlinkSync(f); await wait(() => seen.includes('gone')); off();
 });
 test('lists code files and skips the noise', () => { put('p/a.py', ''); put('p/sub/b.js', ''); put('p/node_modules/x.js', ''); put('p/readme.md', ''); assert.deepEqual(listCode(path.join(dir, 'p')).map(f => path.basename(f)).sort(), ['a.py', 'b.js']); });
+test('lists a project folder by folder, web pages and React included', () => { for (const f of ['q/z.py', 'q/web/page.html', 'q/web/App.jsx', 'q/api/main.py', 'q/.git/x.js', 'q/a.js', 'q/web/node_modules/y.js', 'q/style.css']) put(f, ''); const q = path.join(dir, 'q'); assert.deepEqual(idsIn(q, path.join(q, 'z.py')), ['a.js', 'z.py', 'api/main.py', 'web/App.jsx', 'web/page.html']); assert.equal(new Doc(path.join(q, 'web/page.html')).lang, 'html'); });
 async function wait(f, ms = 5000) { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error('took too long'); await new Promise(r => setTimeout(r, 15)); } }

@@ -15,12 +15,13 @@
   <footer id="bar"><button id="out">Out</button><button id="in">In</button><button id="turn">Turn</button><button id="edit">Edit</button><button id="fileb">File</button><button id="run">Run</button></footer>
 </div>
 <dialog id="file" aria-labelledby="ft">
-  <header><h2 id="ft">Put your own code in</h2><button class="btn line" id="shut">Close</button></header>
+  <header><h2 id="ft" tabindex="-1" autofocus>Put your own code in</h2><button class="btn line" id="shut">Close</button></header>
+  <section id="files" hidden><h3 id="fsh">Files</h3><input id="ff" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Find a file" placeholder="Find a file" hidden><div id="flist"></div></section>
   <form id="findf"><h3><label for="find">Go to a name</label></h3><div class="row"><input id="find" list="names" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="addUp"><datalist id="names"></datalist><button class="btn">Go</button></div></form>
   <section id="ai" hidden><h3>Start from an idea</h3>
     <form id="ideaf"><input id="idea" maxlength="800" autocomplete="off" aria-label="What should it do?" placeholder="Split a dinner bill six ways with tips"><button class="btn go">Build it with Claude</button></form></section>
   <h3 id="fh">This cube as one normal file</h3>
-  <p id="fp">Paste over it to build a cube from your own code. JavaScript runs here. Python gets a cube too, but Run skips it for now.</p>
+  <p id="fp">Paste over it to build a cube from your own code. It reads JavaScript, React, Python and web pages. Run works for plain JavaScript here.</p>
   <textarea id="flat" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="The whole program as one file"></textarea>
   <div class="row"><button class="btn" id="build">Build the cube</button><button class="btn line" id="copy">Copy</button><button class="btn line" id="save" hidden>Save file</button><button class="btn line" id="undo" hidden>Undo last change</button></div>
   <section id="exs"><h3>Examples</h3>

@@ -27,14 +27,15 @@ function codeLines(n, lit, mini) {
   const L = [[]], by = new Map(); n.doors.forEach((d, k) => { if (d.kind === 'call') by.set(d.s, k); });
   const on = [new Set()];
   for (const t of n.toks) t.v.split('\n').forEach((p, j) => {
-    if (j) { L.push([]); on.push(new Set()); } if (!p) return; const k = by.get(t.s), x = esc(p), out = L[L.length - 1];
+    if (j) { L.push([]); on.push(new Set()); } const out = L[L.length - 1]; if (!out.length && !mini) p = p.replace(/^\s+/, ''); if (!p) return; const k = by.get(t.s), x = esc(p);
     if (k !== undefined) { const d = n.doors[k]; on[on.length - 1].add(k); const w = d.to === null ? 'new' : wc(M.nodes[d.to].depth);
       out.push(mini ? (d.to === null ? x : `<u class="${w}" data-t="${d.to}">${x}</u>`) : `<span class="door ${w}${k === lit ? ' lit' : ''}" role="button" tabindex="0" data-d="${k}" aria-label="${x}, ${d.to === null ? 'not written yet' : 'go in'}">${x}</span>`); }
-    else out.push(mini ? x : t.t === 'kw' ? `<span class="k">${x}</span>` : t.t === 'str' || t.t === 'num' ? `<span class="v">${x}</span>` : t.t === 'com' ? `<span class="m">${x}</span>` : x);
+    else out.push(mini ? x : t.t === 'kw' || t.t === 'tag' ? `<span class="k">${x}</span>` : t.t === 'str' || t.t === 'num' ? `<span class="v">${x}</span>` : t.t === 'com' ? `<span class="m">${x}</span>` : x);
   });
   return L.map((h, i) => ({ h: h.join(''), on: on[i] }));
 }
-const sigOf = n => esc(n.name) + (n.kind === 'class' ? '' : `(${esc(n.params.join(', '))})`);
+const bareName = n => n.kind === 'class' || n.kind === 'style';
+const sigOf = n => esc(n.name) + (bareName(n) ? '' : `(${esc(n.params.join(', '))})`);
 function trayHTML(n) {
   if (n.empty) return `<div class="tray"><p class="say">Nothing is behind this name yet.</p><div class="row"><button class="btn" data-a="write">Write it</button>${sample ? '<button class="btn go" data-a="claude">Have Claude write it</button>' : ''}</div></div>`;
   if (!trace || trace.src !== M.src) return '';
@@ -47,8 +48,8 @@ function page(i) {
   if (pages[i]) return pages[i];
   const { door } = path[i], n = node(i), e = el('article', 'page ' + wc(n.depth)); let h = '', part = '';
   const L = n.text ? codeLines(n, door) : [{ h: '', on: new Set() }], raws = n.text.split('\n'), oops = trace && trace.src === M.src && trace.bad && trace.bad.id === n.id ? trace.bad : null;
-  h += L.map((l, k) => { const raw = raws[k] || '', d = Math.min(20, raw.match(/^\s*/)[0].length) + 2, on = l.on.has(door), er = oops && oops.row === k; return `<div class="ln${on ? ' on' : ''}${l.on.size ? ' has' : ''}${er ? ' er' : ''}" style="--d:${d}"><i aria-hidden="true">${er ? '!' : on ? '→' : k + 1}</i><code>${l.h || ' '}</code></div>`; }).join('');
-  n.doors.forEach((d, k) => { if (d.kind === 'call') return; if (part !== d.kind) { part = d.kind; h += `<div class="part">${d.kind === 'kid' ? 'Inside it' : n.text.trim() ? 'Not called from this wall' : 'Pieces in this file'}</div>`; } const t = M.nodes[d.to]; h += `<div class="ln has${k === door ? ' on' : ''}" style="--d:2"><i aria-hidden="true">${k === door ? '→' : ''}</i><code><span class="door ${wc(t.depth)}${k === door ? ' lit' : ''}" role="button" tabindex="0" data-d="${k}">${esc(t.name)}</span>${t.kind === 'class' ? '' : `<span class="m">(${esc(t.params.join(', '))})</span>`}</code></div>`; });
+  h += L.map((l, k) => { const d = Math.min(20, /^\s*/.exec(raws[k] || '')[0].replace(/\t/g, '  ').length) + 2, on = l.on.has(door), er = oops && oops.row === k; return `<div class="ln${on ? ' on' : ''}${l.on.size ? ' has' : ''}${er ? ' er' : ''}" style="--d:${d}"><i aria-hidden="true">${er ? '!' : on ? '→' : k + 1}</i><code>${l.h || ' '}</code></div>`; }).join('');
+  n.doors.forEach((d, k) => { if (d.kind === 'call') return; if (part !== d.kind) { part = d.kind; h += `<div class="part">${d.kind === 'kid' ? 'Inside it' : n.text.trim() ? 'Not called from this wall' : 'Pieces in this file'}</div>`; } const t = M.nodes[d.to]; h += `<div class="ln has${k === door ? ' on' : ''}" style="--d:2"><i aria-hidden="true">${k === door ? '→' : ''}</i><code><span class="door ${wc(t.depth)}${k === door ? ' lit' : ''}" role="button" tabindex="0" data-d="${k}">${esc(t.name)}</span>${bareName(t) ? '' : `<span class="m">(${esc(t.params.join(', '))})</span>`}${t.route ? ` <span class="m">${esc(t.route)}</span>` : ''}</code></div>`; });
   e.innerHTML = `<div class="scroll"><div class="code">${h}</div>${trayHTML(n)}</div>`;
   e.style.width = G.W + 'px'; e.style.height = G.H + 'px'; e.style.visibility = 'hidden'; e.dataset.i = i;
   const left = Math.min(5, M.L - 1 - n.depth); if (left > 0) e.style.boxShadow = Array.from({ length: left }, (_, k) => `${(k + 1) * 5}px ${(k + 1) * 5}px 0 var(--c${Math.min(5, n.depth + k + 1)})`).join(',');
@@ -107,7 +108,9 @@ function placeThreads(gap, side) {
     t.A = [X(k), ya, -A.d * gap - T]; t.D = [0, yb - ya, -(B.d - A.d) * gap + T]; const l = Math.hypot(...t.D); t.V = [0, t.D[2] / l, -t.D[1] / l]; if (t.V[1] < 0) t.V = t.V.map(x => -x);
     line3(t.e, t.A, t.D, t.V, 1.6); t.p = -1;
   });
-  for (const [id, q] of C.strips) { const z = -q.d * gap - T, w = Math.max(22, gap - T - 3), y = Math.max(q.y + 2, q.y + q.h - 22) - H; q.fl.style.width = w + 'px'; q.fl.style.transform = side > 0 ? `matrix3d(0,0,-1,0, 0,1,0,0, 1,0,0,0, ${H + .5},${y},${z},1)` : `matrix3d(0,0,1,0, 0,1,0,0, -1,0,0,0, ${-H - .5},${y},${z - w},1)`; }
+  /* names on the side: only the column next to it, and only where there is room */
+  const taken = [];
+  for (const [id, q] of C.strips) { const z = -q.d * gap - T, w = Math.max(22, gap - T - 3), y = Math.max(q.y + 2, q.y + q.h - 22) - H; q.out = (side > 0 ? q.x + q.w < S - 2 : q.x > 2) || y < (taken[q.d] ?? -1e9) + 17; if (!q.out) taken[q.d] = y; q.fl.style.width = w + 'px'; q.fl.style.transform = side > 0 ? `matrix3d(0,0,-1,0, 0,1,0,0, 1,0,0,0, ${H + .5},${y},${z},1)` : `matrix3d(0,0,1,0, 0,1,0,0, -1,0,0,0, ${-H - .5},${y},${z - w},1)`; }
   C.slabs.forEach(s => { plane(s.r, [side * H, -H, 0], [0, 0, -T], [0, S, 0]); plane(s.t, [-H, -H, 0], [S, 0, 0], [0, 0, -T]); });
 }
 function line3(e, A, D, V, w) { plane(e, [A[0] - V[0] * w / 2, A[1] - V[1] * w / 2, A[2] - V[2] * w / 2], D, V.map(x => x * w)); }
@@ -141,7 +144,7 @@ function render() {
       s.o = o; const nm = ay < 20 || Math.round(z) === d; if (s.nm !== nm) { s.nm = nm; s.face.classList.toggle('bare', !nm); }
     });
     for (const t of C.th) { const o = C.slabs[C.strips.get(t.a).d].o; t.e.style.opacity = o * .75; t.e.style.visibility = o < .02 ? 'hidden' : ''; if (t.p !== (t.want || 0)) { t.p = t.want || 0; t.h.style.visibility = t.p > .01 ? '' : 'hidden'; if (t.p > .01) line3(t.h, [t.A[0] + C.side, t.A[1], t.A[2]], t.D.map(x => x * t.p), t.V, 6); } }
-    for (const q of C.strips.values()) { const o = C.slabs[q.d].o * smooth((ay - 8) / 18); q.fl.style.opacity = o; q.fl.style.visibility = o < .02 ? 'hidden' : ''; }
+    for (const q of C.strips.values()) { const o = C.slabs[q.d].o * smooth((ay - 8) / 18); q.fl.style.opacity = o; q.fl.style.visibility = o < .02 || q.out ? 'hidden' : ''; }
     const H = S / 2, zn = -Math.max(0, z - 1) * gap, dz = -(L - 1) * gap - zn || -1; C.rods.forEach((r, k) => { line3(r, [k % 2 ? H : -H, k > 1 ? H : -H, zn], [0, 0, dz], [0, 1, 0], 1.5); r.style.opacity = show * .6; });
     plane(C.gs, [-H - 8, H + 34, -z * gap + 14], [S + 16, 0, 0], [0, 0, -(L - 1 - z) * gap - 28]); C.gs.style.opacity = show;
   }
@@ -288,21 +291,21 @@ addEventListener('keydown', e => {
   if (e.target.tagName === 'BUTTON' && (k === 'Enter' || k === ' ')) return;
   if (k === 'ArrowRight' || k === 'PageDown' || k === 'Enter') goIn(); else if (k === 'ArrowLeft' || k === 'PageUp' || k === 'Escape' || k === 'Backspace') flat() ? goOut() : turn(false);
   else if ((k === 'ArrowDown' || k === 'ArrowUp') && flat()) { const i = at(), n = node(i), q = n.doors.length; if (!q) return; const d = (path[i].door + (k === 'ArrowDown' ? 1 : q - 1) + q) % q; if (n.doors[d].to !== null) litBy.set(n.name, M.nodes[n.doors[d].to].name); path = extend([...path.slice(0, i), { id: n.id, door: d }]); for (let j = i; j < pages.length; j++) if (pages[j]) pages[j].remove(); pages.length = i; pos.length = i + 1; page(i); tabs(); render(); settled(); }
-  else if (k === 't') turn(flat()); else if (k === 'e') openEdit(); else if (k === 'r') runNow(); else if (k === '/') { $('#fileb').click(); $('#find').focus(); } else return;
+  else if (k === 't') turn(flat()); else if (k === 'e') openEdit(); else if (k === 'r') runNow(); else if (k === '/') { $('#fileb').click(); $('#find').focus(); } else if (k === 'f' && host) $('#fileb').click(); else return;
   e.preventDefault();
 });
 
 /* ---- writing on a wall ---- */
 let ed = null;
-function paint() { const t = ed.ta.value, toks = tokenize(t, M.lang), names = new Set(M.nodes.slice(1).map(n => n.name)); ed.pre.innerHTML = toks.map((k, i) => { const x = esc(k.v); if (k.t === 'kw') return `<span class="k">${x}</span>`; if (k.t === 'str' || k.t === 'num') return `<span class="v">${x}</span>`; if (k.t === 'com') return `<span class="m">${x}</span>`; if (k.t === 'id' && names.has(k.v)) { const n = M.nodes.find(n => n.name === k.v); return `<span class="door ${wc(n.depth)}">${x}</span>`; } return x; }).join('') + '\n'; }
+function paint() { const t = ed.ta.value, toks = tokenize(t, ed.n.lang, M.tpl).filter(k => k.e > k.s), walls = new Map(M.nodes.slice(1).filter(n => n.kind !== 'style').map(n => [n.name, n])); ed.pre.innerHTML = toks.map((k, i) => { const x = esc(k.v); if (k.t === 'kw' || k.t === 'tag') return `<span class="k">${x}</span>`; if (k.t === 'str' || k.t === 'num') return `<span class="v">${x}</span>`; if (k.t === 'com') return `<span class="m">${x}</span>`; if (k.t === 'id' && walls.has(k.v)) { const n = walls.get(k.v); return `<span class="door ${wc(n.depth)}">${x}</span>`; } return x; }).join('') + '\n'; }
 function openEdit(sel) {
   if (mode !== 'view') return; if (!flat()) turn(false); closePlay(); cam.u = cam.uT = at(); cam.c = 0; cam.y = 0; const i = at(), n = node(i), p = page(i); mode = 'edit'; render();
   const box = el('div', 'ed', '<div><pre aria-hidden="true"></pre><textarea spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Code on this wall"></textarea></div>'); p.append(box); p.inert = false;
-  ed = { box, n, i, pre: box.querySelector('pre'), ta: box.querySelector('textarea') }; ed.ta.value = n.text; paint();
+  ed = { box, n, i, step: /^\t/m.test(M.src) ? '\t' : n.lang === 'py' ? '    ' : '  ', pre: box.querySelector('pre'), ta: box.querySelector('textarea') }; ed.ta.value = n.text; paint();
   $('#tabs').hidden = true; $('#keys').hidden = false; $('#bar').hidden = true; fit(); say();
   ed.ta.addEventListener('input', paint);
-  ed.ta.addEventListener('beforeinput', e => { if (!e.cancelable || (e.inputType !== 'insertLineBreak' && e.inputType !== 'insertParagraph')) return; const t = ed.ta, s = t.selectionStart, b = t.value.slice(0, s), l = b.slice(b.lastIndexOf('\n') + 1), ind = l.match(/^\s*/)[0] + (/[{([:]\s*$/.test(l) ? (M.lang === 'py' ? '    ' : '  ') : ''); if (!ind) return; e.preventDefault(); insert('\n' + ind); });
-  ed.ta.addEventListener('keydown', e => { if (e.key === 'Tab') { e.preventDefault(); insert('  '); } if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); closeEdit(true); } });
+  ed.ta.addEventListener('beforeinput', e => { if (!e.cancelable || (e.inputType !== 'insertLineBreak' && e.inputType !== 'insertParagraph')) return; const t = ed.ta, s = t.selectionStart, b = t.value.slice(0, s), l = b.slice(b.lastIndexOf('\n') + 1), ind = l.match(/^\s*/)[0] + (/[{([:]\s*$/.test(l) ? ed.step : ''); if (!ind) return; e.preventDefault(); insert('\n' + ind); });
+  ed.ta.addEventListener('keydown', e => { if (e.key === 'Tab') { e.preventDefault(); insert(ed.step); } if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); closeEdit(true); } });
   ed.ta.focus({ preventScroll: true }); const c = sel ?? n.text.length; ed.ta.setSelectionRange(c, c);
 }
 function insert(t) { ed.ta.focus(); if (!document.execCommand('insertText', false, t)) { ed.ta.setRangeText(t, ed.ta.selectionStart, ed.ta.selectionEnd, 'end'); } paint(); }
@@ -327,22 +330,46 @@ function persist() {
     } catch (x) { tell(`Not saved. ${x.message}`, persist, 'Try again'); }
   });
 }
+let tail = null;
 async function follow() {
+  if (tail) tail.abort(); const me = tail = new AbortController();
   for (;;) {
     try {
-      const r = await host.wait(disk); if (down) { down = false; say(); }
-      if (!r || r.hash === disk) continue; await saving; if (r.hash === disk) continue;
+      const r = await host.wait(disk, me.signal); if (tail !== me) return; if (down) { down = false; say(); }
+      if (!r || r.hash === disk) continue; await saving; if (tail !== me) return; if (r.hash === disk) continue;
       disk = r.hash; if (r.text === M.src) continue;
       if (mode === 'edit') late = r.text; else { undo.length = 0; const was = trace; setSource(r.text, { lang: M.lang }); if (trace === was) trace = null; tell('The file changed outside. This is the new version.'); kick(); }
-    } catch (x) { if (x.over) { down = true; say(); return; } down = true; say(); await new Promise(f => setTimeout(f, 1500)); }
+    } catch (x) { if (tail !== me) return; if (x.over) { down = true; say(); return; } down = true; say(); await new Promise(f => setTimeout(f, 1500)); }
   }
 }
+/* another file of the same project takes the place of this one */
+function took(f) {
+  disk = f.hash; document.title = `${f.name} · Code cube`; $('#ft').textContent = f.name; $('#fp').textContent = `${f.path}. Every change you finish saves here. You can also keep using any other editor, and the cube follows along.`;
+  undo.length = 0; trace = null; late = null; okRun = false; litBy.clear();
+}
+async function openFile(id) {
+  if (mode !== 'view') return; $('#file').close(); if (id === host.file) return; closePlay(); await saving;
+  try { const f = await host.open(id); took(f); cam.uT = cam.u = 0; setSource(f.text, { lang: f.lang, keep: false }); follow(); } catch (x) { return tell(x.message); }
+  tell(`${id}, ${M.nodes.length} ${M.nodes.length === 1 ? 'piece' : 'pieces'} on ${M.L} ${M.L === 1 ? 'wall' : 'walls'}.`); turn(true, -38); setTimeout(() => { if (mode === 'view' && !dragging && !play.on && !$('#file').open) turn(false); }, still ? 0 : 1300);
+}
+let known = [];
+async function listFiles() {
+  const box = $('#files'); if (!host) return; try { const r = await host.files(); known = r.files; $('#fsh').textContent = `Files in ${r.folder}`; } catch { known = []; }
+  box.hidden = known.length < 2; $('#ff').hidden = known.length < 9; $('#ff').value = ''; drawFiles();
+}
+function drawFiles() {
+  const q = $('#ff').value.trim().toLowerCase(), L = known.filter(f => f.toLowerCase().includes(q));
+  $('#flist').innerHTML = L.map(f => { const k = f.lastIndexOf('/'); return `<button data-f="${esc(f)}"${f === host.file ? ' aria-current="true"' : ''}><b>${esc(f.slice(k + 1))}</b>${k > 0 ? `<span>${esc(f.slice(0, k))}</span>` : ''}</button>`; }).join('') || '<p>No file has that name.</p>';
+}
+$('#flist').onclick = e => { const b = e.target.closest('button'); if (b) openFile(b.dataset.f); };
+$('#ff').oninput = drawFiles;
+$('#ff').onkeydown = e => { if (e.key !== 'Enter') return; e.preventDefault(); const b = $('#flist button'); if (b) b.click(); };
 function newWall(d) {
   const i = at(), src = addFn(M, stub(M, d)); litBy.set(node(i).name, d.name); undo.push(M.src); setSource(src, { lang: M.lang }); persist();
   const k = node(i).doors.findIndex(x => x.to !== null && M.nodes[x.to].name === d.name); if (k < 0) return; path = extend([...path.slice(0, i), { id: node(i).id, door: k }]); dropPages(); tabs(); goTo(i + 1); tell(`New empty wall for ${d.name}.`, () => { back(); goTo(i); }, 'Undo');
 }
 function act(a) {
-  if (a === 'write') { const n = node(at()), o = n.text.indexOf(M.lang === 'py' ? 'pass' : '{\n'); openEdit(M.lang === 'py' ? o : o + 4); if (M.lang === 'py' && o > 0) ed.ta.setSelectionRange(o, o + 4); }
+  if (a === 'write') { const n = node(at()), box = n.text.indexOf('<div>\n'), o = box >= 0 ? box + 2 : n.text.indexOf(M.lang === 'py' ? 'pass' : '{\n'); openEdit(M.lang === 'py' ? o : o + 4); if (M.lang === 'py' && o > 0) ed.ta.setSelectionRange(o, o + 4); }
   if (a === 'bad' && trace?.bad) openNode(trace.bad.id);
   if (a === 'claude') askWall();
   if (a === 'stop' && ask) ask.abort();
@@ -364,7 +391,9 @@ function exec(limit) {
   });
 }
 /* Python, and JavaScript that needs Node, run on the person's own machine, and only after they say so. */
-const needsReal = () => !!host && (M.lang === 'py' || /(^|[^.\w$])(require\s*\(|process\.|module\.exports|__dirname|__filename|import\.meta|Buffer\.)|^\s*(import[\s{*'"]|export\s)/m.test(M.src));
+const needsReal = () => !!host && (M.lang === 'py' || (M.lang === 'js' && /(^|[^.\w$])(require\s*\(|process\.|module\.exports|__dirname|__filename|import\.meta|Buffer\.)|^\s*(import[\s{*'"]|export\s)/m.test(M.src)));
+/* web pages and React need a browser or a build step, so Run leaves them alone */
+const noRun = () => M.lang === 'html' ? `Run is for programs. To see ${host ? host.name : 'this page'}, open it in a browser tab.` : /\.(ts|tsx|mts|cts|jsx)$/i.test(host ? host.name : '') || M.nodes.some(n => n.toks.some(k => k.jo)) ? 'Run works for plain JavaScript and Python so far.' : '';
 let okRun = false;
 const sure = () => okRun ? Promise.resolve(true) : new Promise(f => { const d = $('#sure'); $('#sureq').textContent = `Run ${host.name} for real?`; d.returnValue = ''; d.onclose = () => { okRun = d.returnValue === 'yes'; f(okRun); }; d.showModal(); });
 async function execReal() {
@@ -375,12 +404,12 @@ async function execReal() {
   catch (x) { if (!ask.signal.aborted) { mode = 'view'; ask = null; tell(x.message); return null; } t.n = t.calls.length; t.bad = { id: 0, row: -1, msg: 'You stopped it.' }; }
   mode = 'view'; ask = null; say(); return t.src === M.src ? t : null;
 }
-async function quietRun() { if (M.lang !== 'js' || needsReal()) return; const t = await exec(2500); if (!t || t.src !== M.src) return; trace = t; miniOut(); refresh(); }
+async function quietRun() { if (M.lang !== 'js' || needsReal() || noRun()) return; const t = await exec(2500); if (!t || t.src !== M.src) return; trace = t; miniOut(); refresh(); }
 function refresh() { if (mode !== 'view') return; const s = scroller()?.scrollTop || 0; dropPages(); render(); const p = page(at()); p.firstChild.scrollTop = s; render(); settled(); }
 
 const play = { on: false, t: 0, dur: 0, ev: [], rate: 5 };
 async function runNow() {
-  if (mode !== 'view') return; $('#run').disabled = true; const t = await (needsReal() ? execReal() : exec(4000)); $('#run').disabled = false; if (!t) return; trace = t; miniOut(); refresh();
+  if (mode !== 'view') return; if (noRun()) return tell(noRun()); $('#run').disabled = true; const t = await (needsReal() ? execReal() : exec(4000)); $('#run').disabled = false; if (!t) return; trace = t; miniOut(); refresh();
   if (!t.ev.length) { if (t.bad) tell(t.bad.msg, t.bad.id ? () => openNode(t.bad.id) : null, 'Open it'); else tell('It ran, but nothing was called or printed.'); return; }
   Object.assign(play, timeline(t)); play.rate = Math.max(4.6, play.dur / 18); play.t = 0; $('#play').hidden = false; hint.hidden = true; toast = null; fit();
   cam.uT = 0; tabs(); turn(true, -64); start();
@@ -413,8 +442,7 @@ $('#time').oninput = e => { if (play.on) pause(); if (flat()) { cam.uT = 0; tabs
 let ask = null;
 const rules = () => `You write code for "Code cube", an editor where every function is its own wall and the code that calls it sits on the wall in front.
 Rules:
-- ${M.lang === 'py' ? 'Python' : 'Plain JavaScript'} only. No imports, no network, no web page, no user input. Show results with print(...).
-- If input is needed, put realistic sample data in the code.
+${M.lang === 'html' ? '- JavaScript that runs inside this web page. Use the ids and names that are already there. No imports and no libraries.' : noRun() ? '- The same language and style as the program so far, React included if it uses React. Add no new imports.' : `- ${M.lang === 'py' ? 'Python' : 'Plain JavaScript'} only. No imports, no network, no web page, no user input. Show results with print(...).\n- If input is needed, put realistic sample data in the code.`}
 - Lines under 38 characters where you can. Every function under 10 lines.
 - Top-level code comes first and reads like a short list of big steps.
 - Put detail in small helper functions that call smaller ones, 3 to 5 levels deep.
@@ -426,10 +454,10 @@ function askFailed(x) { if (x?.code === 'not_granted') { sample = null; } const 
 async function askWall() {
   if (!sample || mode !== 'view') return; const i = at(), n = node(i), name = n.name, src = M.src, from = M.nodes.flatMap(a => a.refs.filter(r => r.to === n.id).map(r => { const s = a.text.lastIndexOf('\n', r.s) + 1, e = a.text.indexOf('\n', r.s); return a.text.slice(s, e < 0 ? undefined : e).trim(); }));
   mode = 'ask'; ask = new AbortController(); stopBar(`Claude is writing ${name}.`); const p = page(i), code = p.querySelector('.code'), tray = p.querySelector('.tray'); if (tray) tray.remove();
-  const draw = t => { code.innerHTML = `<div class="ln" style="--d:0"><i></i><code>${tokenize(t, M.lang).map(k => k.t === 'kw' ? `<span class="k">${esc(k.v)}</span>` : k.t === 'str' || k.t === 'num' ? `<span class="v">${esc(k.v)}</span>` : esc(k.v)).join('')}</code></div>`; p.firstChild.scrollTop = 1e6; };
+  const draw = t => { code.innerHTML = `<div class="ln" style="--d:2"><i></i><code>${tokenize(t, M.lang).map(k => k.t === 'kw' ? `<span class="k">${esc(k.v)}</span>` : k.t === 'str' || k.t === 'num' ? `<span class="v">${esc(k.v)}</span>` : esc(k.v)).join('')}</code></div>`; p.firstChild.scrollTop = 1e6; };
   try {
     const r = await sample(`${rules()}\n\nThe program so far:\n${src}\n\nThe function ${name} is still empty. It is used like this:\n${from.slice(0, 4).join('\n')}\n\nWrite ${name} with the same name and parameters, plus any new helper functions it needs. Do not repeat functions that already exist above.`, { cache: false, signal: ask.signal, onText: ({ text }) => { if (text && !/^Thinking/.test(text)) draw(bare(text)); } });
-    const A = analyze(bare(r.text), M.lang), hit = A.nodes.find(x => x.kind === 'fn' && x.name === name); if (!hit) throw { code: 'shape' };
+    const A = analyze(bare(r.text), M.lang === 'py' ? 'py' : 'js'), hit = A.nodes.find(x => x.kind === 'fn' && x.name === name); if (!hit) throw { code: 'shape' };
     let out = replaceNode(M, n.id, hit.text), N = analyze(out, M.lang); for (const x of A.nodes) if ((x.kind === 'fn' || x.kind === 'class') && x.name !== name && !N.nodes.some(y => y.name === x.name)) { out = addFn(N, x.kind === 'class' ? A.src.slice(A.chunks[x.parts[0]].at, x.end) : x.text); N = analyze(out, M.lang); }
     mode = 'view'; commit(out, `Claude wrote ${name}.`);
   } catch (x) { mode = 'view'; dropPages(); askFailed(x); }
@@ -446,15 +474,15 @@ async function askCube(idea) {
 
 /* ---- the file sheet ---- */
 const PIZZA = /*PIZZA*/'', BLANK = '// Write the big steps first.\n// Made-up names become doors.\n\nlet plan = makePlan("Saturday")\nprint(plan)\n';
-$('#fileb').onclick = () => { if (mode !== 'view') return; $('#flat').value = M.src; $('#ai').hidden = !sample; $('#save').hidden = !saver; $('#copy').textContent = 'Copy'; $('#undo').hidden = !undo.length; $('#names').innerHTML = [...new Set(M.nodes.slice(1).map(n => n.name))].map(n => `<option value="${esc(n)}">`).join(''); $('#find').value = ''; $('#findf').hidden = M.nodes.length < 2; $('#file').showModal(); $('#file').scrollTop = 0; };
+$('#fileb').onclick = () => { if (mode !== 'view') return; listFiles(); $('#flat').value = M.src; $('#ai').hidden = !sample; $('#save').hidden = !saver; $('#copy').textContent = 'Copy'; $('#undo').hidden = !undo.length; $('#names').innerHTML = [...new Set(M.nodes.slice(1).map(n => n.name))].map(n => `<option value="${esc(n)}">`).join(''); $('#find').value = ''; $('#findf').hidden = M.nodes.length < 2; $('#file').showModal(); $('#file').scrollTop = 0; };
 $('#undo').onclick = () => { $('#file').close(); back(); tell('Undone.'); };
 $('#file').addEventListener('click', e => { if (e.target === $('#file')) $('#file').close(); });
 $('#shut').onclick = () => $('#file').close();
 const load = (src, msg) => { $('#file').close(); closePlay(); if (src !== M.src) { undo.push(M.src); cam.uT = 0; setSource(src, { keep: false }); tell(msg, back, 'Undo'); } turn(true, -38); setTimeout(() => { if (mode === 'view' && !dragging && !play.on) turn(false); }, still ? 0 : 1300); };
 $('#findf').onsubmit = e => { e.preventDefault(); const q = $('#find').value.trim().toLowerCase(); if (!q) return; const n = M.nodes.slice(1), hit = n.find(x => x.name.toLowerCase() === q) || n.find(x => x.name.toLowerCase().startsWith(q)) || n.find(x => x.name.toLowerCase().includes(q)); $('#file').close(); if (hit) { openNode(hit.id); kick(); } else tell(`No wall is called ${$('#find').value.trim()}.`); };
-$('#build').onclick = () => { const s = $('#flat').value; if (host) { $('#file').close(); closePlay(); if (s.replace(/\r\n?/g, '\n') !== M.src) commit(s, 'Saved.'); return; } if (!s.trim()) return $('#flat').focus(); const m = analyze(s); load(s, `Built ${m.L} ${m.L === 1 ? 'wall' : 'walls'} from your ${m.lang === 'py' ? 'Python' : 'code'}.`); };
+$('#build').onclick = () => { const s = $('#flat').value; if (host) { $('#file').close(); closePlay(); if (s.replace(/\r\n?/g, '\n') !== M.src) commit(s, 'Saved.'); return; } if (!s.trim()) return $('#flat').focus(); const m = analyze(s); load(s, `Built ${m.L} ${m.L === 1 ? 'wall' : 'walls'} from your ${m.lang === 'py' ? 'Python' : m.lang === 'html' ? 'page' : 'code'}.`); };
 $('#copy').onclick = async () => { const f = $('#flat'); let ok = false; try { await navigator.clipboard.writeText(f.value); ok = true; } catch { f.focus(); f.select(); try { ok = document.execCommand('copy'); } catch { } } $('#copy').textContent = ok ? 'Copied' : 'Selected, now copy'; };
-$('#save').onclick = async () => { try { await saver.save({ filename: M.lang === 'py' ? 'cube.py' : 'cube.js', data: $('#flat').value }); } catch { } };
+$('#save').onclick = async () => { try { await saver.save({ filename: M.lang === 'py' ? 'cube.py' : M.lang === 'html' ? 'cube.html' : 'cube.js', data: $('#flat').value }); } catch { } };
 $('#exa').onclick = () => load(PIZZA, 'The pizza order is back.');
 $('#exb').onclick = () => load(BLANK, 'A fresh front wall.');
 $('#ideaf').onsubmit = e => { e.preventDefault(); const v = $('#idea').value.trim(); if (v) askCube(v); else $('#idea').focus(); };
@@ -485,8 +513,8 @@ function boot(saved) {
   if (window.claude?.use) { claude.use('sample').then(s => { sample = s; if (s && mode === 'view' && path.length && node(at()).empty) refresh(); }).catch(() => { }); claude.use('downloads').then(s => { saver = s; }).catch(() => { }); }
 }
 if (host) host.open().then(f => {
-  disk = f.hash; document.title = `${f.name} · Code cube`; $('#ft').textContent = f.name; $('#fh').textContent = 'The whole file'; $('#fp').textContent = `${f.path}. Every change you finish saves here. You can also keep using any other editor, and the cube follows along.`; $('#build').textContent = 'Save'; $('#exs').hidden = true;
-  boot({ src: f.text, lang: f.lang }); follow();
+  took(f); $('#fh').textContent = 'The whole file'; $('#build').textContent = 'Save'; $('#exs').hidden = true;
+  boot({ src: f.text, lang: f.lang }); follow(); if (f.ask) setTimeout(() => $('#fileb').click(), still ? 0 : 500);
 }, x => { hint.textContent = x.message; $('#bar').hidden = true; });
 else { window.claude?.hot?.snapshot?.(() => ({ src: M?.src })); if (window.claude?.hot?.ready) window.claude.hot.ready(boot); else boot(window.claude?.hot?.data ?? {}); }
 document.fonts?.ready?.then(() => { if (M && mode === 'view') fit(); });

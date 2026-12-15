@@ -1,6 +1,6 @@
 {
   "name": "code-cube",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "See a code file as a cube of walls. The front shows the big steps, and every name is a door to the code behind it. Works in the browser and in the terminal.",
   "keywords": [
     "code",
@@ -11,7 +11,9 @@
     "termux",
     "visualization",
     "python",
-    "javascript"
+    "javascript",
+    "react",
+    "html"
   ],
   "license": "SEE LICENSE IN LICENSE.md",
   "bin": {

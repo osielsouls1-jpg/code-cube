@@ -6,7 +6,7 @@ See a code file as a cube. The front wall shows the big steps. Every colored nam
 
 <p align="center"><img src="docs/cube.gif" width="288" alt="A cube made of code turns to face you, then the view flies in through one function after another, then blue light shows each call as the program runs"></p>
 
-It works in the browser and right in the terminal, on a phone, a Chromebook, Linux, Mac or Windows.
+It reads JavaScript, React, TypeScript, Python and web pages. It works in the browser and right in the terminal, on a phone, a Chromebook, Linux, Mac or Windows.
 
 ![The same cube in a terminal: the front wall, the wall behind it, and a map lighting up while the program runs](docs/terminal.png)
 
@@ -52,19 +52,25 @@ Run the install line again any time to update.
 
 ## Use it
 
-Open a file in the browser:
+Go to your project's folder and open all of it in the browser:
+
+```
+codecube .
+```
+
+Or start with one file:
 
 ```
 codecube app.py
 ```
 
-Stay in the terminal:
+Add `-t` to stay in the terminal:
 
 ```
-codecube app.py -t
+codecube . -t
 ```
 
-With no file name it opens a practice file you can change freely. `codecube .` lets you pick from a folder, and `codecube --help` shows the rest.
+With no file name it opens a practice file you can change freely. `codecube --help` shows the rest.
 
 | To do this | In the browser | In the terminal |
 | --- | --- | --- |
@@ -75,9 +81,19 @@ With no file name it opens a practice file you can change freely. `codecube .` l
 | Change the code | Edit | `e` opens your own editor |
 | Run it | Run | `r` |
 | Find a name | `/`, or File | `/` |
+| Switch to another file | File | `f` |
 | Undo | File, then Undo last change | `u` |
 
 **Write from the front.** Call something that doesn't exist yet, like `sendText(order)`. The name becomes a door. Walk through it and write that wall.
+
+## What becomes a wall
+
+| In | On the front wall | Behind it |
+| --- | --- | --- |
+| Python, JavaScript, TypeScript | The code that starts things off | Every function and class, and the functions inside them |
+| React | Imports and constants | Each component. `<Card />` is a door to `Card`, and its handlers stand behind it |
+| Web pages | The page itself | The functions in its scripts. `onclick="save()"` is a door to `save`. The styles get a wall too |
+| FastAPI and Flask | The setup | Every route, listed with its address, like `POST /login` |
 
 ## What it does to your files
 
@@ -85,7 +101,7 @@ With no file name it opens a practice file you can change freely. `codecube .` l
 - **Other editors.** Keep yours open. When the file changes, the cube follows. If the file changed while you were typing, your wall goes into the newest version, and a version it hasn't seen is never overwritten.
 - **Backups.** Every version that gets replaced is kept in `~/.codecube/backups`, the newest 30 for each file.
 - **Running.** Run asks first, because it runs your program for real, the same as typing it yourself. The one exception is plain JavaScript in the browser view. That runs in a sealed test area with no files and no internet, so it doesn't need to ask.
-- **Privacy.** The browser view runs on your own device. Other devices can't reach it, and the link holds a secret that changes every time. Nothing is sent anywhere.
+- **Privacy.** The browser view runs on your own device. Other devices can't reach it, the link holds a secret that changes every time, and the page can only open the code files in the folder you started it in. Nothing is sent anywhere.
 
 ## Over SSH
 
@@ -103,13 +119,14 @@ codecube app.py -b
 
 ## Limits
 
-- It reads JavaScript and Python, one file at a time, up to 2 MB. TypeScript opens, but Run doesn't work on it.
+- It shows one file at a time, up to 2 MB. Names that come from another file are not doors yet.
+- Run works for plain JavaScript and Python. Web pages, React and TypeScript open and save, but you run those the way you always do.
 - Run remembers the first 3,000 calls and stops a program after 60 seconds. Plain JavaScript in the browser view gets 4 seconds.
 - Typed input (`input()` in Python) doesn't work in Run.
 
 ## For scripts and AI agents
 
-This prints the walls as plain text, so a tool can see how a file fits together:
+This prints the walls of one file as plain text, so a tool can see how it fits together:
 
 ```
 codecube app.py --map

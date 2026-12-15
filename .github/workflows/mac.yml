@@ -1,0 +1,27 @@
+# On its own, so a release does not have to wait when GitHub is short of Macs
+name: Mac
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [18, 24]
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+      - name: Install it and start it
+        run: |
+          npm install -g .
+          codecube --version
+          codecube examples/pizza.js --map
