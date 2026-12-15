@@ -2,7 +2,7 @@
 /* The cube inside the terminal. Same walls, same colors, no browser needed. */
 const fs = require('fs'), os = require('os'), path = require('path');
 const { spawnSync } = require('child_process');
-const E = require('./engine.js'), { Screen, Keys, colorMode, width, clip, clean, mix } = require('./screen.js'), { run, python } = require('./run.js');
+const E = require('./engine.js'), { Doc, idsIn } = require('./files.js'), { Screen, Keys, colorMode, width, clip, clean, mix } = require('./screen.js'), { run, python } = require('./run.js');
 
 /* each wall: background, text, values, quiet text */
 const DARK = [['#33232f', '#ffede3', '#ffb27a', '#bda9ad'], ['#8a470d', '#fff3e6', '#ffdcae', '#f3dcc4'], ['#8f2310', '#ffffff', '#ffe3a1', '#f2d2cb'], ['#66102f', '#ffffff', '#ffc9a3', '#dfbfc9'], ['#450d33', '#ffffff', '#ffb8a0', '#cdb6c6'], ['#1a0612', '#fff3ec', '#ffb8a0', '#b9a8ac']];
@@ -25,11 +25,11 @@ const twig = b => b.slice(0, -1).map(last => last ? '  ' : '│ ').join('') + (b
 const lineWord = n => `${n} ${n === 1 ? 'line' : 'lines'}`;
 
 class Term {
-  constructor(doc, { stdin = process.stdin, stdout = process.stdout, light = false, mouse = true, motion = true, color, openWeb, env = process.env } = {}) {
-    Object.assign(this, { doc, stdin, stdout, mouse, motion, openWeb, env }); this.pal = light ? LIGHT : DARK;
+  constructor(doc, { stdin = process.stdin, stdout = process.stdout, light = false, mouse = true, motion = true, color, openWeb, root = path.dirname(doc.shown), only = false, ask = false, env = process.env } = {}) {
+    Object.assign(this, { doc, stdin, stdout, mouse, motion, openWeb, root, only, env }); this.pal = light ? LIGHT : DARK;
     this.s = new Screen(stdout, color || colorMode(env, !!stdout.isTTY)); this.keys = new Keys(e => this.push(e));
     this.litBy = new Map(); this.path = []; this.u = 0; this.scr = new Map(); this.view = 'wall'; this.undo = []; this.trace = null; this.hits = []; this.queue = []; this.busy = false; this.note = null; this.sel = 0; this.find = ''; this.fly = null; this.wheel = { t: 0, n: 0, mode: null };
-    this.load(doc.text, ['Front']);
+    this.load(doc.text, ['Front']); if (ask) this.showFiles();
   }
   load(text, names) {
     this.M = E.addDoors(E.analyze(text, this.doc.lang)); this.base = this.doc.hash; const p = E.samePath(this.M, names || this.path.slice(0, this.u + 1).map(x => this.M0.nodes[x.id].name));
@@ -44,14 +44,17 @@ class Term {
       this.done = done; this.on = true;
       this.onData = d => this.keys.feed(typeof d === 'string' ? d : d.toString('utf8')); this.onSize = () => { this.size(); this.draw(); };
       this.enter(); this.stdout.on('resize', this.onSize);
-      this.offDoc = this.doc.on(() => { if (this.doc.hash !== this.base && !this.saving) { this.undo = []; this.load(this.doc.text); this.say('The file changed outside. This is the new version.'); } });
-      this.offWatch = this.doc.watch(w => { if (w === 'gone') this.say(`${this.doc.name} was deleted. Saving will create it again.`); });
+      this.listen();
       this.bye = () => this.leave(); process.on('exit', this.bye);
       this.crash = e => { this.leave(); console.error(`Code Cube hit a problem it didn't expect: ${e && e.message}\nYour file is as you last saved it.`); if (process.env.CODECUBE_DEBUG) console.error(e); process.exit(2); }; if (this.stdout === process.stdout) process.on('uncaughtException', this.crash);
       this.stdin.on('end', this.onEnd = () => this.quit());
       this.onSig = () => this.quit(); for (const s of ['SIGTERM', 'SIGHUP']) process.on(s, this.onSig);
       this.size(); this.draw();
     });
+  }
+  listen() {
+    this.offDoc = this.doc.on(() => { if (this.doc.hash !== this.base && !this.saving) { this.undo = []; this.load(this.doc.text); this.say('The file changed outside. This is the new version.'); } });
+    this.offWatch = this.doc.watch(w => { if (w === 'gone') this.say(`${this.doc.name} was deleted. Saving will create it again.`); });
   }
   enter() { this.up = true; this.stdin.setRawMode?.(true); this.stdin.setEncoding?.('utf8'); this.stdin.on('data', this.onData); this.stdin.resume(); this.stdout.write('\x1b[?1049h\x1b[?25l\x1b[?7l' + (this.mouse ? '\x1b[?1000h\x1b[?1006h' : '') + '\x1b[2J'); this.s.was = null; }
   leave() { if (!this.up) return; this.up = false; this.stdin.removeListener('data', this.onData); try { this.stdin.setRawMode?.(false); } catch { } this.stdin.pause(); const bye = (this.mouse ? '\x1b[?1006l\x1b[?1000l' : '') + '\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l'; if (this.stdout === process.stdout) try { fs.writeSync(1, bye); } catch { this.stdout.write(bye); } else this.stdout.write(bye); }
@@ -66,7 +69,7 @@ class Term {
   draw() {
     if (!this.up || this.fly) return; const s = this.s, { cols, rows } = s; s.clear(); this.hits = [];
     if (cols < 26 || rows < 9) { s.text(0, 0, clip('Window too small', cols), null); s.flush(); return; }
-    if (this.view === 'help') this.drawHelp(); else if (this.view === 'map') this.drawMap(); else this.drawWall();
+    if (this.view === 'help') this.drawHelp(); else if (this.view === 'map' || this.view === 'files') this.drawMap(); else this.drawWall();
     this.drawFoot(); s.flush();
   }
   tabs() {
@@ -84,7 +87,7 @@ class Term {
       if (used + pw > w && used > hang() && pw <= w - hang() && t.t !== 'ws') fresh(false);
       let rest = p; while (rest) { let cut = ''; for (const c of rest) { if (used + width(cut + c) > w) break; cut += c; } if (!cut) { if (used <= hang() && !row.bits.length) break; fresh(false); continue; } row.bits.push({ t: cut, k, d }); used += width(cut); rest = rest.slice(cut.length); if (rest) fresh(false); }
     });
-    let part = null; n.doors.forEach((d, k) => { if (d.kind === 'call') return; if (part !== d.kind) { part = d.kind; out.push({ bits: [] }, { bits: [{ t: d.kind === 'kid' ? 'Inside it' : n.text.trim() ? 'Not called from this wall' : 'Pieces in this file', k: 'b' }] }); } const t = this.M.nodes[d.to]; out.push({ bits: [{ t: clean(t.name), k: 'door', d: k }, { t: t.kind === 'class' ? '' : clip(`(${clean(t.params.join(', '))})`, Math.max(2, w - width(t.name))), k: 'com' }] }); });
+    let part = null; n.doors.forEach((d, k) => { if (d.kind === 'call') return; if (part !== d.kind) { part = d.kind; out.push({ bits: [] }, { bits: [{ t: d.kind === 'kid' ? 'Inside it' : n.text.trim() ? 'Not called from this wall' : 'Pieces in this file', k: 'b' }] }); } const t = this.M.nodes[d.to], name = clip(clean(t.name), w), more = t.kind === 'class' || t.kind === 'style' ? '' : clip(`(${clean(t.params.join(', '))})`, Math.max(2, w - width(name))), left = w - width(name) - width(more); out.push({ bits: [{ t: name, k: 'door', d: k }, { t: more + (t.route && left > 5 ? clip(` ${clean(t.route)}`, left) : ''), k: 'com' }] }); });
     for (const r of out) r.lit = r.bits.some(b => b.d === lit && lit >= 0); return out;
   }
   tray(n, w, most) {
@@ -112,7 +115,7 @@ class Term {
       let xx = x + gut + (q.pad || 0); const doors = [];
       for (const b of q.bits) {
         if (b.k === 'door') { const d = n.doors[b.d], dw = d.to === null ? null : this.wall(this.M.nodes[d.to].depth), st = b.d === lit ? YEL : dw ? { bg: dw[0], fg: dw[1], b: true, door: true } : { ...bg, u: true, b: true }; const x0 = xx; xx = s.text(xx, yy, b.t, st); doors.push({ x: x0, w: xx - x0, d: b.d }); if (b.d === lit && !this.doorAt) this.doorAt = { x: x0, y: yy, w: xx - x0 }; }
-        else xx = s.text(xx, yy, b.t, b.k === 'kw' || b.k === 'b' ? { ...bg, b: true } : b.k === 'str' || b.k === 'num' ? { ...bg, fg: c[2] } : b.k === 'com' ? { ...quiet, bg: bg.bg } : bg);
+        else xx = s.text(xx, yy, b.t, b.k === 'kw' || b.k === 'tag' || b.k === 'b' ? { ...bg, b: true } : b.k === 'str' || b.k === 'num' ? { ...bg, fg: c[2] } : b.k === 'com' ? { ...quiet, bg: bg.bg } : bg);
       }
       if (doors.length) this.hits.push({ x, y: yy, w, h: 1, go: e => { const d = doors.reduce((a, b) => dist(b, e.x) < dist(a, e.x) ? b : a); return this.enterDoor(d.d); } });
     }
@@ -120,29 +123,41 @@ class Term {
     if (top > 0) { const t = ` ${top} above `; s.text(x + w - width(t) - 1, y, t, { bg: mix(c[1], c[0], .25), fg: c[1] }); }
     if (th) { const bg = mix(c[1], c[0], .12); s.box(x, y + ch, w, th, { bg, fg: c[1] }); tr.slice(0, th).forEach((l, k) => s.text(x + 2, y + ch + k, l.t, { bg, fg: l.k === 'q' ? c[3] : c[1], b: l.k === 'b' }, w - 3)); }
   }
-  mapList() { if (!this.rows) this.rows = mapRows(this.M); const q = this.find.toLowerCase(); if (!q) return this.rows; const seen = new Set(); return this.rows.filter(r => r.id !== null && !seen.has(r.id) && seen.add(r.id) && this.M.nodes[r.id].name.toLowerCase().includes(q)).map(r => ({ ...r, bars: [], flat: true })); }
+  /* the other code files in the folder */
+  here() { return path.relative(this.root, this.doc.shown).split(path.sep).join('/'); }
+  showFiles() { const me = this.here(); this.files = this.only ? [me] : idsIn(this.root, this.doc.shown); this.view = 'files'; this.find = ''; this.finding = false; this.note = null; this.mtop = 0; this.sel = Math.max(0, this.files.indexOf(me)); }
+  openFile(id) {
+    if (id !== this.here()) { const doc = new Doc(path.join(this.root, id)); this.offDoc(); this.offWatch(); this.doc = doc; this.undo = []; this.trace = null; this.okRun = false; this.litBy = new Map(); this.scr = new Map(); this.load(doc.text, ['Front']); this.listen(); }
+    this.view = 'wall'; this.finding = false; this.find = ''; this.sel = 0; this.say(`Opened ${id}.`, 3000);
+  }
+  mapList() { if (this.view === 'files') { const q = this.find.toLowerCase(); return this.files.filter(f => f.toLowerCase().includes(q)).map(file => ({ file, bars: [] })); } if (!this.rows) this.rows = mapRows(this.M); const q = this.find.toLowerCase(); if (!q) return this.rows; const seen = new Set(); return this.rows.filter(r => r.id !== null && !seen.has(r.id) && seen.add(r.id) && this.M.nodes[r.id].name.toLowerCase().includes(q)).map(r => ({ ...r, bars: [], flat: true })); }
   drawMap() {
-    const s = this.s, rows = this.mapList(), h = s.rows - 4; s.text(1, 0, this.finding ? clip(`Find: ${this.find}_`, s.cols - 2) : clip(`${clean(this.doc.name)}  ${this.M.L} ${this.M.L === 1 ? 'wall' : 'walls'}, ${this.M.nodes.length} ${this.M.nodes.length === 1 ? 'piece' : 'pieces'}`, s.cols - 2), { b: true });
+    const s = this.s, rows = this.mapList(), h = s.rows - 4; s.text(1, 0, this.finding ? clip(`Find: ${this.find}_`, s.cols - 2) : clip(this.view === 'files' ? `Files in ${clean(path.basename(path.resolve(this.root)))}` : `${clean(this.doc.name)}  ${this.M.L} ${this.M.L === 1 ? 'wall' : 'walls'}, ${this.M.nodes.length} ${this.M.nodes.length === 1 ? 'piece' : 'pieces'}`, s.cols - 2), { b: true });
     this.sel = clamp(this.sel, 0, Math.max(0, rows.length - 1)); let top = this.mtop || 0; if (this.sel < top + 1) top = this.sel - 1; if (this.sel > top + h - 2) top = this.sel - h + 2; this.mtop = top = clamp(top, 0, Math.max(0, rows.length - h));
-    if (!rows.length) s.text(2, 2, 'No wall has that name.', null);
+    if (!rows.length) s.text(2, 2, this.view === 'files' ? 'No file has that name.' : 'No wall has that name.', null);
     for (let r = 0; r < h && top + r < rows.length; r++) {
-      const q = rows[top + r], y = 2 + r, on = top + r === this.sel && !this.lit, c = q.id === null ? null : this.wall(this.M.nodes[q.id].depth), hot = this.lit && (q.id === 0 || this.lit.has(q.up + '>' + q.id)) && q.id !== null && (q.id !== 0 || this.lit.size);
+      const q = rows[top + r], y = 2 + r, on = top + r === this.sel && !this.lit;
+      if (q.file) {
+        const me = q.file === this.here(), w = this.wall(1), name = clean(path.posix.basename(q.file)), dir = clean(path.posix.dirname(q.file)); let x = s.text(0, y, on ? '→' : ' ', { b: true }); x = s.text(x + 1, y, clip(` ${name} `, s.cols - x - 2), on ? YEL : me ? { bg: w[0], fg: w[1], b: true, door: true } : { door: true });
+        const info = (dir === '.' ? '' : ` in ${dir}`) + (me ? ' open now' : ''); if (x + 4 < s.cols) s.text(x, y, clip(info, s.cols - x - 1), { fg: '#9a8a90', dim: true }); this.hits.push({ x: 0, y, w: s.cols, h: 1, go: () => { this.sel = top + r; return this.openRow(q); } }); continue;
+      }
+      const c = q.id === null ? null : this.wall(this.M.nodes[q.id].depth), hot = this.lit && (q.id === 0 || this.lit.has(q.up + '>' + q.id)) && q.id !== null && (q.id !== 0 || this.lit.size);
       let x = s.text(0, y, on ? '→' : ' ', { b: true }); x = s.text(x + 1, y, twig(q.bars).slice(0, Math.max(0, s.cols - 16)), { fg: '#8a7a80', dim: true });
       const name = q.id === null ? q.name : this.M.nodes[q.id].name; x = s.text(x, y, clip(` ${clean(name)} `, s.cols - x - 1), hot ? BLUE : on ? YEL : c ? { bg: c[0], fg: c[1], door: true } : { u: true });
-      const n = q.id === null ? null : this.M.nodes[q.id], info = q.id === null ? ' not written yet' : n.empty ? ' empty' : q.again ? ' shown above' : ` ${lineWord(n.rows)}`; if (x + width(info) < s.cols) s.text(x, y, info, { fg: '#9a8a90', dim: true });
+      const n = q.id === null ? null : this.M.nodes[q.id], info = q.id === null ? ' not written yet' : n.empty ? ' empty' : q.again ? ' shown above' : n.route ? ` ${clean(n.route)}` : ` ${lineWord(n.rows)}`; if (x + width(info) < s.cols) s.text(x, y, info, { fg: '#9a8a90', dim: true });
       this.hits.push({ x: 0, y, w: s.cols, h: 1, go: () => { this.sel = top + r; return this.openRow(q); } });
     }
   }
   drawHelp() {
-    const s = this.s, L = [['→  Enter', 'go in through the marked name'], ['←', 'come back out'], ['↑ ↓', 'mark another name, or scroll'], ['e', 'edit this wall, saves to the file'], ['r', 'run the program, light up each call'], ['m', 'map of every wall'], ['/', 'find a wall by name'], ['u', 'undo the last change'], ...(this.openWeb ? [['o', 'open the 3D cube in the browser']] : []), ['q', 'quit']];
+    const s = this.s, L = [['→  Enter', 'go in through the marked name'], ['←', 'come back out'], ['↑ ↓', 'mark another name, or scroll'], ['e', 'edit this wall, saves to the file'], ['r', 'run the program, light up each call'], ['m', 'map of every wall'], ['/', 'find a wall by name'], ...(this.only ? [] : [['f', 'switch to another file']]), ['u', 'undo the last change'], ...(this.openWeb ? [['o', 'open the 3D cube in the browser']] : []), ['q', 'quit']];
     s.text(1, 0, 'How to move around', { b: true }); let y = 2; for (const [k, t] of L) { s.text(2, y, k, { b: true }); const l = words(t, s.cols - 13); l.forEach((x, i) => s.text(12, y + i, x, null)); y += l.length; if (y > s.rows - 5) break; }
     if (this.mouse && y < s.rows - 5) words('On a phone, swipe up to go in, swipe down to come out, and tap any name.', s.cols - 4).forEach((l, i) => s.text(2, y + 1 + i, l, null));
   }
   drawFoot() {
     const s = this.s, y = s.rows - 2, d = this.node().doors[this.path[this.u].door]; let t = this.note;
-    if (this.asking) t = this.asking.q; else if (!t) t = this.view === 'map' ? (this.finding ? 'Type a name, then Enter.' : '↑ ↓ to pick, Enter to open.') : this.view === 'help' ? 'Press any key to go back.' : d ? (d.to === null ? `${d.name} isn't written yet. Enter makes a wall for it.` : `→ goes into ${this.M.nodes[d.to].name}. ? for help.`) : 'This is as deep as it goes. ← to come out.';
+    if (this.asking) t = this.asking.q; else if (!t) t = this.view === 'map' || this.view === 'files' ? (this.finding ? 'Type a name, then Enter.' : '↑ ↓ to pick, Enter to open.') : this.view === 'help' ? 'Press any key to go back.' : d ? (d.to === null ? `${d.name} isn't written yet. Enter makes a wall for it.` : `→ goes into ${this.M.nodes[d.to].name}. ? for help.`) : 'This is as deep as it goes. ← to come out.';
     const L = words(clean(t), s.cols - 2).slice(0, 2); if (L.length > 1) { s.box(0, y - 1, s.cols, 1, null); L.forEach((l, i) => s.text(1, y - 1 + i, l, { b: !!this.note || !!this.asking })); } else s.text(1, y, L[0] || '', { b: !!this.note || !!this.asking });
-    const B = this.asking ? [['Yes', BLUE, () => this.answer(true)], ['No', YEL, () => this.answer(false)]] : this.job || this.playing ? [['Stop', BLUE, () => this.key({ k: 'esc' })]] : [['Out', YEL, () => this.key({ k: 'left' })], ['In', YEL, () => this.key({ k: 'right' })], ['Edit', YEL, () => this.edit()], ['Run', BLUE, () => this.runIt()], ['Map', YEL, () => this.toggleMap()], ['Quit', YEL, () => this.quit()]];
+    const B = this.asking ? [['Yes', BLUE, () => this.answer(true)], ['No', YEL, () => this.answer(false)]] : this.job || this.playing ? [['Stop', BLUE, () => this.key({ k: 'esc' })]] : [['Out', YEL, () => this.key({ k: 'left' })], ['In', YEL, () => this.key({ k: 'right' })], ['Edit', YEL, () => this.edit()], ['Run', BLUE, () => this.runIt()], ['Map', YEL, () => this.toggleMap()], ...(this.only ? [] : [['Files', YEL, () => this.toggleFiles()]]), ['Quit', YEL, () => this.quit()]];
     const need = B.reduce((a, b) => a + b[0].length + 2, 0) + B.length - 1, tight = need > s.cols - 1; let x = tight ? 0 : 1;
     for (const [w, st, go] of B) { const x0 = x; x = s.text(x, s.rows - 1, tight ? `${w}` : ` ${w} `, st); this.hits.push({ x: x0, y: s.rows - 1, w: x - x0, h: 1, go }); x += 1; }
   }
@@ -175,7 +190,8 @@ class Term {
   }
   scroll(by) { const n = this.node(), max = Math.max(0, (this.rowsNow || []).length - this.chNow), t = this.scr.get(n.id) || 0, v = clamp(t + by, 0, max); this.scr.set(n.id, v); this.draw(); return v !== t; }
   async open(id) { const k = this.path.findIndex(x => x.id === id); if (k < 0) { const p = E.pathTo(this.M, id); if (!p) return; p.forEach((x, i) => { if (i + 1 < p.length) this.litBy.set(this.M.nodes[x.id].name, this.M.nodes[p[i + 1].id].name); }); this.u = p.length - 1; this.path = E.extendPath(this.M, this.litBy, p); } else this.u = k; this.view = 'wall'; this.finding = false; this.find = ''; this.show(); this.draw(); }
-  openRow(q) { if (!q) return; if (q.id === null) return this.open(q.up).then(() => { const k = this.node().doors.findIndex(d => d.to === null && d.name === q.name); if (k >= 0) { this.mark(k); this.draw(); } }); return this.open(q.id); }
+  openRow(q) { if (!q) return; if (q.file) return this.openFile(q.file); if (q.id === null) return this.open(q.up).then(() => { const k = this.node().doors.findIndex(d => d.to === null && d.name === q.name); if (k >= 0) { this.mark(k); this.draw(); } }); return this.open(q.id); }
+  toggleFiles() { if (this.view === 'files') { this.view = 'wall'; this.finding = false; this.find = ''; } else this.showFiles(); this.draw(); }
   toggleMap() { if (this.view === 'map') { this.view = 'wall'; this.finding = false; this.find = ''; } else { this.view = 'map'; this.find = ''; const id = this.path[this.u].id; this.sel = Math.max(0, this.mapList().findIndex(r => r.id === id)); } this.note = null; this.draw(); }
 
   async key(e) {
@@ -188,10 +204,12 @@ class Term {
     if (this.view === 'help') { this.view = 'wall'; return this.draw(); }
     if (e.k === 'wheel') return this.swipe(e.d);
     const c = e.k === 'char' ? e.c : '';
-    if (this.view === 'map') {
+    if (this.view === 'files' && !this.finding && ('fm'.includes(c || '-') || e.k === 'esc' || e.k === 'left' || e.k === 'back')) return c === 'm' ? this.toggleMap() : this.toggleFiles();
+    if (this.view === 'files' && !this.finding && 'reuo'.includes(c || '-')) return;
+    if (this.view === 'map' || this.view === 'files') {
       if (this.finding) { if (e.k === 'char') { this.find += c; this.sel = 0; return this.draw(); } if (e.k === 'back') { this.find = this.find.slice(0, -1); this.sel = 0; return this.draw(); } if (e.k === 'esc') { this.finding = false; this.find = ''; this.view = 'wall'; return this.draw(); } }
       if (e.k === 'up' || c === 'k') this.sel--; else if (e.k === 'down' || c === 'j') this.sel++; else if (e.k === 'pgup') this.sel -= 10; else if (e.k === 'pgdn') this.sel += 10; else if (e.k === 'home') this.sel = 0; else if (e.k === 'end') this.sel = 1e6;
-      else if (e.k === 'enter' || e.k === 'right') return this.openRow(this.mapList()[this.sel]); else if (c === 'r') return this.runIt(); else if (c === '/') { this.finding = true; this.sel = 0; } else if (c === 'q') return this.quit(); else if (c === '?') { this.view = 'help'; return this.draw(); } else if (c === 'e') { const q = this.mapList()[this.sel]; if (!q || q.id === null) return; await this.open(q.id); return this.edit(); } else if (c === 'u') return this.back(); else if (c === 'o' && this.openWeb) return this.say(this.openWeb()); else if (c === 'm' || e.k === 'esc' || e.k === 'left' || e.k === 'back') return this.toggleMap();
+      else if (e.k === 'enter' || e.k === 'right') return this.openRow(this.mapList()[this.sel]); else if (c === 'r') return this.runIt(); else if (c === '/') { this.finding = true; this.sel = 0; } else if (c === 'q') return this.quit(); else if (c === '?') { this.view = 'help'; return this.draw(); } else if (c === 'e') { const q = this.mapList()[this.sel]; if (!q || q.id === null) return; await this.open(q.id); return this.edit(); } else if (c === 'u') return this.back(); else if (c === 'o' && this.openWeb) return this.say(this.openWeb()); else if (c === 'f' && !this.only) return this.toggleFiles(); else if (c === 'm' || e.k === 'esc' || e.k === 'left' || e.k === 'back') return this.toggleMap();
       return this.draw();
     }
     this.note = null;
@@ -199,13 +217,13 @@ class Term {
     if (e.k === 'left' || e.k === 'back' || e.k === 'esc' || c === 'h') return this.u ? this.to(this.u - 1) : this.draw();
     if (e.k === 'down' || c === 'j' || e.k === 'tab') return this.step(1); if (e.k === 'up' || c === 'k') return this.step(-1);
     if (e.k === 'pgdn' || c === ' ') return this.scroll(this.chNow - 1); if (e.k === 'pgup' || c === 'b') return this.scroll(1 - this.chNow); if (e.k === 'home') return this.scroll(-1e6); if (e.k === 'end') return this.scroll(1e6);
-    if (c === 'e') return this.edit(); if (c === 'r') return this.runIt(); if (c === 'm') return this.toggleMap(); if (c === '/') { this.toggleMap(); this.finding = true; this.sel = 0; return this.draw(); }
+    if (c === 'e') return this.edit(); if (c === 'r') return this.runIt(); if (c === 'm') return this.toggleMap(); if (c === 'f' && !this.only) return this.toggleFiles(); if (c === '/') { this.toggleMap(); this.finding = true; this.sel = 0; return this.draw(); }
     if (c === 'u') return this.back(); if (c === 'o' && this.openWeb) { this.say(this.openWeb()); return; } if (c === '?') { this.view = 'help'; return this.draw(); } if (c === 'q') return this.quit();
     this.draw();
   }
   /* one swipe sends a burst of wheel steps: scroll while there is more, and only a new swipe goes through the wall */
   swipe(d) {
-    if (this.view === 'map') { this.sel += d; return this.draw(); } const w = this.wheel, now = Date.now(); if (now - w.t > 260 || Math.sign(w.n || d) !== d) { w.n = 0; const n = this.node(), t = this.scr.get(n.id) || 0, max = Math.max(0, (this.rowsNow || []).length - this.chNow); w.mode = (d > 0 ? t < max : t > 0) ? 'scroll' : 'walk'; } w.t = now; w.n += d;
+    if (this.view === 'map' || this.view === 'files') { this.sel += d; return this.draw(); } const w = this.wheel, now = Date.now(); if (now - w.t > 260 || Math.sign(w.n || d) !== d) { w.n = 0; const n = this.node(), t = this.scr.get(n.id) || 0, max = Math.max(0, (this.rowsNow || []).length - this.chNow); w.mode = (d > 0 ? t < max : t > 0) ? 'scroll' : 'walk'; } w.t = now; w.n += d;
     if (w.mode === 'scroll') return this.scroll(d * 2); if (w.mode === 'walk' && Math.abs(w.n) === 3) { w.mode = 'spent'; return this.key({ k: d > 0 ? 'right' : 'left' }); }
   }
 
@@ -220,7 +238,7 @@ class Term {
   editor() { const named = this.env.VISUAL || this.env.EDITOR; if (named) return named; const dirs = (this.env.PATH || '').split(path.delimiter); for (const e of process.platform === 'win32' ? ['notepad.exe'] : ['nano', 'micro', 'vim', 'nvim', 'vi', 'emacs']) if (dirs.some(d => { try { fs.accessSync(path.join(d, e), fs.constants.X_OK); return true; } catch { return false; } })) return e; return process.platform === 'win32' ? 'notepad' : null; }
   edit() {
     const ed = this.editor(), n = this.node(), old = this.M; if (!ed) return this.say('No text editor found. Install one, like nano, or set EDITOR.', 0);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codecube-')), file = path.join(dir, (n.name.replace(/[^\w.-]/g, '') || 'wall') + (path.extname(this.doc.name) || (this.doc.lang === 'py' ? '.py' : '.js'))); let after = null, r;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codecube-')), file = path.join(dir, (n.name.replace(/[^\w.-]/g, '') || 'wall') + (n.lang === 'css' ? '.css' : this.doc.lang === 'html' && n.id ? '.js' : path.extname(this.doc.name) || (this.doc.lang === 'py' ? '.py' : '.js'))); let after = null, r;
     try {
       fs.writeFileSync(file, n.text + '\n', { mode: 0o600 }); this.leave();
       r = process.platform === 'win32' ? spawnSync(`${ed} "${file}"`, { shell: true, stdio: 'inherit' }) : spawnSync('sh', ['-c', `${ed} "$1"`, 'sh', file], { stdio: 'inherit' });
@@ -241,7 +259,7 @@ class Term {
   answer(v) { const a = this.asking; this.asking = null; if (a) a.f(v); this.draw(); }
   async runIt() {
     if (this.job || this.asking) return; if (this.M.lang === 'py' && !python()) return this.say('Python is not installed here, so Run cannot start it.');
-    if (/\.(ts|tsx|mts|cts|jsx)$/i.test(this.doc.name)) return this.say('Run works for plain JavaScript and Python so far.');
+    if (this.M.lang === 'html') return this.say(`Run is for programs. To see ${this.doc.name}, open it in a browser.`); if (/\.(ts|tsx|mts|cts|jsx)$/i.test(this.doc.name) || this.M.nodes.some(n => n.toks.some(k => k.jo))) return this.say('Run works for plain JavaScript and Python so far.');
     /* let keys through while the question and the run are open */
     this.busy = false;
     if (!this.okRun) { this.okRun = await this.ask(`Run ${this.doc.name} for real? It can change files and go online, like running it yourself.`); if (!this.okRun) return; }
@@ -271,7 +289,7 @@ const dist = (d, x) => Math.max(d.x - x, x - (d.x + d.w - 1), 0), clean2 = s => 
 function printMap(doc, { out = process.stdout, color } = {}) {
   const M = E.addDoors(E.analyze(doc.text, doc.lang)), s = new Screen(out, color || colorMode(process.env, !!out.isTTY)), st = x => { const c = s.code(x); return c ? `\x1b[0;${c}m` : ''; }, end = s.color === 'none' && !out.isTTY ? '' : '\x1b[0m';
   const rows = mapRows(M), L = [`${doc.name}  ${M.L} ${M.L === 1 ? 'wall' : 'walls'}, ${M.nodes.length} ${M.nodes.length === 1 ? 'piece' : 'pieces'}`];
-  for (const r of rows) { const n = r.id === null ? null : M.nodes[r.id], c = n && DARK[n.depth < 6 ? n.depth : 4 + n.depth % 2], name = clean(n ? n.name : r.name); const chip = c && s.color !== 'none' ? `${st({ bg: c[0], fg: c[1] })} ${name} ${end}` : name; L.push(twig(r.bars) + chip + (n === null ? '  not written yet' : r.again ? '  shown above' : n.empty ? '  empty' : `  ${lineWord(n.rows)}`)); }
+  for (const r of rows) { const n = r.id === null ? null : M.nodes[r.id], c = n && DARK[n.depth < 6 ? n.depth : 4 + n.depth % 2], name = clean(n ? n.name : r.name); const chip = c && s.color !== 'none' ? `${st({ bg: c[0], fg: c[1] })} ${name} ${end}` : name; L.push(twig(r.bars) + chip + (n === null ? '  not written yet' : r.again ? '  shown above' : (n.empty ? '  empty' : `  ${lineWord(n.rows)}`) + (n.route ? `  ${clean(n.route)}` : ''))); }
   out.write(L.join('\n') + '\n');
 }
 module.exports = { Term, printMap, mapRows };
