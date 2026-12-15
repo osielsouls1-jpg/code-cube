@@ -1,0 +1,44 @@
+{
+  "name": "code-cube",
+  "version": "0.1.0",
+  "description": "See a code file as a cube of walls. The front shows the big steps, and every name is a door to the code behind it. Works in the browser and in the terminal.",
+  "keywords": [
+    "code",
+    "3d",
+    "editor",
+    "terminal",
+    "tui",
+    "termux",
+    "visualization",
+    "python",
+    "javascript"
+  ],
+  "license": "SEE LICENSE IN LICENSE.md",
+  "bin": {
+    "codecube": "bin/codecube.js"
+  },
+  "main": "src/engine.js",
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "bin",
+    "src",
+    "web",
+    "examples",
+    "LICENSE.md",
+    "THIRD-PARTY.md",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/",
+    "build": "node scripts/build.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/osielsouls1-jpg/code-cube.git"
+  },
+  "homepage": "https://github.com/osielsouls1-jpg/code-cube#readme",
+  "bugs": "https://github.com/osielsouls1-jpg/code-cube/issues",
+  "author": "Osiel"
+}
