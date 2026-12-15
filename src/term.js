@@ -226,8 +226,10 @@ class Term {
       r = process.platform === 'win32' ? spawnSync(`${ed} "${file}"`, { shell: true, stdio: 'inherit' }) : spawnSync('sh', ['-c', `${ed} "$1"`, 'sh', file], { stdio: 'inherit' });
       after = fs.readFileSync(file, 'utf8').replace(/^﻿/, '').replace(/\r\n?/g, '\n').replace(/\s+$/, '');
     } catch (e) { after = null; } finally { this.enter(); this.size(); try { fs.rmSync(dir, { recursive: true, force: true }); } catch { } }
-    if (after === null || (r && (r.error || r.status === 127 || r.status === 126))) return this.say(`Couldn't open the editor (${ed}). Set EDITOR to one you have, like nano.`, 0);
-    if (after === n.text.replace(/\s+$/, '')) return this.say('No changes.');
+    /* Windows has no special exit code for a command that does not exist, so there any failure that changed nothing counts */
+    const same = after === n.text.replace(/\s+$/, ''), win = process.platform === 'win32';
+    if (after === null || (r && (r.error || r.status === 127 || r.status === 126 || (win && r.status && same)))) return this.say(`Couldn't open the editor (${ed}). Set EDITOR to one you have, like ${win ? 'notepad' : 'nano'}.`, 0);
+    if (same) return this.say('No changes.');
     /* the file may have moved on while the editor was open: put this wall into the newest version */
     try { this.doc.read(); } catch { /* gone or unreadable right now: saving will say so or create it again */ } if (this.doc.hash !== this.base) this.load(this.doc.text);
     const M = this.M, twin = E.twinOf(M, old, n);
