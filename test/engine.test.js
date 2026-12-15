@@ -85,3 +85,98 @@ test('tabs stay tabs, and lines you did not touch keep every space', () => {
   assert.equal(E.replaceNode(M, b.id, b.text.replace('return 2', 'x = 2\nreturn x'.replace('\n', '\n\t'))), py.replace('\t\treturn 2', '\t\tx = 2\n\t\treturn x'));
   const js = 'class A {\n\tb() {\n\t\treturn 1\n\t}\n}\n', J = E.analyze(js, 'js'), k = J.nodes.find(n => n.name === 'b'); assert.equal(E.replaceNode(J, k.id, k.text.replace('1', '3')), js.replace('1', '3'));
 });
+
+const wall = (M, name) => M.nodes.find(n => n.name === name), doors = (M, name) => wall(M, name).refs.map(r => r.to === null ? '?' + r.name : M.nodes[r.to].name), inside = M => M.nodes.filter(n => n.owner !== undefined).map(n => `${n.name}<${M.nodes[n.owner].name}`);
+const again = M => { for (const n of M.nodes) if (n.text.trim()) assert.equal(E.replaceNode(M, n.id, n.text), M.src, n.name); };
+const REACT = `import React, { useState, useCallback } from 'react';
+import { likeUser } from './lib/matching';
+
+export default function App() {
+  const [me, setMe] = useState(null);
+
+  // Show a short message
+  const showToast = (text) => {
+    setToast(text);
+    later(() => setToast(''), 2000);
+  };
+
+  const handleLike = useCallback(async (user) => {
+    const hit = await likeUser(me.id, user.id);
+    if (hit) showToast(\`It's a match with \${user.name}!\`);
+  }, [me]);
+
+  if (!me) return <SignIn onDone={setMe} title="Don't (wait" />;
+  return (
+    <div className="app">
+      Don't stop {1 < 2 ? <b>now (</b> : null} :)
+      {list.map(m => <Card key={m.id} person={m} onLike={() => handleLike(m)} />)}
+    </div>
+  );
+}
+
+const Card = React.memo(({ person, onLike }) => {
+  return <div style={{ color: 'red' }} onClick={onLike}>{person.name}</div>;
+});
+`;
+test('React: components are doors, text between tags is not code', () => {
+  const M = E.analyze(REACT, 'js'); again(M); assert.deepEqual(M.nodes.map(n => n.name), ['Front', 'App', 'showToast', 'handleLike', 'Card']); assert.deepEqual(inside(M), ['showToast<App', 'handleLike<App']);
+  assert.deepEqual(doors(M, 'App'), ['?SignIn', 'Card', 'handleLike']); assert.deepEqual(doors(M, 'handleLike'), ['showToast']); assert.ok(wall(M, 'showToast').text.startsWith('// Show a short message\nconst showToast')); assert.ok(M.nodes[0].toks.every(k => k.t !== 'txt'));
+  assert.deepEqual(wall(M, 'App').toks.filter(k => k.t === 'txt').map(k => k.v), ["Don't", 'stop', 'now', '(', ':)']);
+  const ref = wall(M, 'App').refs[0], s = E.stub(M, ref); assert.equal(s, 'function SignIn({ onDone, title }) {\n  return (\n    <div>\n    </div>\n  )\n}'); const N = E.analyze(E.addFn(M, s), 'js'); assert.ok(wall(N, 'SignIn').empty); assert.equal(doors(N, 'App')[0], 'SignIn');
+});
+test('a function inside another one is its own wall, and editing around it leaves it alone', () => {
+  const js = 'function App() {\n\tlet n = 0\n\tconst add = k => {\n\t\tn += k\n\t\treturn n\n\t}\n\tconst tiny = () => 1\n\tfunction show() {\n\t\treturn add(tiny())\n\t}\n\treturn show()\n}\nfunction Two() {\n\tfunction show() {\n\t\treturn 2\n\t}\n\treturn show()\n}\nApp()\n', M = E.analyze(js, 'js'); again(M);
+  assert.deepEqual(inside(M), ['add<App', 'show<App', 'show<Two']); assert.deepEqual(M.nodes.filter(n => n.name === 'Two').flatMap(n => n.calls.map(c => M.nodes[c].owner)), [wall(M, 'Two').id]); assert.deepEqual(doors(M, 'show'), ['add']);
+  const A = wall(M, 'App'); assert.ok(!A.text.includes('n += k')); assert.equal(E.replaceNode(M, A.id, A.text.replace('let n = 0', 'let n = 5\n\tlet m = 1')), js.replace('let n = 0', 'let n = 5\n\tlet m = 1')); const a = wall(M, 'add'); assert.equal(E.replaceNode(M, a.id, a.text.replace('return n', 'return n + 1')), js.replace('\t\treturn n\n', '\t\treturn n + 1\n'));
+  const py = 'def outer(x):\n    total = 0\n    def step(a):\n        b = a + total\n        return b\n    return step(x)\n\nclass Bot:\n    def go(self):\n        def twice(v):\n            w = v * 2\n            return w\n        return twice(2)\n', P = E.analyze(py, 'py'); again(P); assert.deepEqual(inside(P), ['step<outer', 'go<Bot', 'twice<go']); assert.deepEqual(doors(P, 'outer'), ['step']); assert.equal(wall(P, 'outer').text, 'def outer(x):\n    total = 0\n\n    return step(x)');
+});
+test('finds the functions of a file that is wrapped in one big call', () => {
+  for (const [a, b] of [['(function () {', '})()'], ["document.addEventListener('DOMContentLoaded', () => {", '});'], ['const app = (() => {', '})()'], ['$(function () {', '})']]) { const M = E.analyze(`${a}\n  function one() {\n    return two()\n  }\n  const two = () => {\n    return 2\n  }\n  one()\n${b}\n`, 'js'); again(M); assert.deepEqual(M.nodes.map(n => n.name), ['Front', 'one', 'two'], a); assert.deepEqual(doors(M, 'Front'), ['one']); }
+});
+test('TypeScript: types, generics and functions described several times', () => {
+  const s = 'type A = Pick<B, "id">\n\nexport function at(x: number): A;\nexport function at(x: { a: string }): { b: A } | null;\nexport function at<T extends { c: 1 }>(x: any): { b: A } | null {\n  return go<T>(x)\n}\nlet later: string\nconst go = async <T,>(x: T): Promise<{ b: A }> => {\n  return x as any\n}\nabstract class Box<T extends { a: 1 }> extends Base<{ z: T }> {\n  open<K>(k: K): void;\n  open<K>(k: any): { k: K } {\n    return at(k)\n  }\n}\n', M = E.analyze(s, 'js'); again(M);
+  assert.deepEqual(M.nodes.map(n => n.name), ['Front', 'at', 'go', 'Box', 'open']); assert.ok(wall(M, 'at').text.startsWith('export function at(x: number): A;')); assert.deepEqual(doors(M, 'open'), ['at']); assert.ok(M.nodes[0].text.includes('let later: string'));
+});
+const PAGE = `<!DOCTYPE html>
+<html>
+<head>
+  <style>
+    body { color: #fff; }
+    .tab { margin: 0 }
+    .tab:hover { color: red }
+  </style>
+</head>
+<body>
+  <!-- <script> not code </script> -->
+  <button onclick="save('a')" class="x">Don't (press</button>
+  <a href="javascript:go(1)">Go</a> {{ user.name }}
+  <script>
+    const token = "{{ token }}";
+    const all = {{ items|tojson }};
+    async function api(url) {
+      return fetch(url);
+    }
+
+    function save(x) {
+      return api('/save/' + x);
+    }
+    load();
+  </script>
+</body>
+</html>
+`;
+test('web pages: the page is the front wall, and its buttons are doors', () => {
+  const M = E.analyze(PAGE, 'html'); again(M); assert.equal(E.detect(PAGE), 'html'); assert.deepEqual(M.nodes.map(n => n.name), ['Front', 'style', 'api', 'save']); assert.deepEqual(doors(M, 'Front'), ['style', 'save', '?go', '?load']); assert.deepEqual(doors(M, 'save'), ['api']);
+  assert.ok(wall(M, 'api').text.startsWith('async function api(url) {\n  return')); assert.equal(wall(M, 'style').lang, 'css'); const s = wall(M, 'save'); assert.equal(E.replaceNode(M, s.id, s.text.replace("'/save/'", "'/put/'")), PAGE.replace('/save/', '/put/'));
+  const out = E.addFn(M, E.stub(M, M.nodes[0].refs.find(r => r.name === 'load'))); assert.ok(out.includes('    load();\n\n    function load() {\n      \n    }\n  </script>'), out); const made = wall(E.analyze(out, 'html'), 'load'); assert.ok(made.empty); assert.equal(made.text, 'function load() {\n  \n}');
+  assert.equal(E.addFn(E.analyze('<body>\n  <p onclick="hi()">x</p>\n</body>\n', 'html'), 'function hi() {\n}'), '<body>\n  <p onclick="hi()">x</p>\n<script>\n  function hi() {\n  }\n</script>\n</body>\n');
+  assert.deepEqual(doors(E.analyze('<script src="app.js"></script><p onclick="hi()">', 'html'), 'Front'), [], 'hi may well be in app.js');
+});
+test('names from other files and from the browser are not mixed up with yours', () => {
+  const M = E.analyze('import sqlite3\nclass Hub:\n    async def connect(self, ws):\n        await ws.accept()\n\nhub = Hub()\n\ndef db():\n    return sqlite3.connect("a.db")\n\nasync def join(ws):\n    await hub.connect(ws)\n', 'py'); assert.deepEqual(doors(M, 'db'), []); assert.deepEqual(doors(M, 'join'), ['connect']);
+  const J = E.analyze("import { post } from './api'\nclass Store { parse(x) { return 1 } }\nconst s = new Store()\nfunction go(el) { post(1); JSON.parse('1'); getComputedStyle(el); s.parse(2); return made(el) }\ngo()\n", 'js'); assert.deepEqual(doors(J, 'go'), ['parse', '?made']);
+  const made = s => E.analyze(s, 'js').nodes[0].refs.map(r => r.name); assert.deepEqual(made('let a = describe(open(1))\n'), ['describe', 'open']); assert.deepEqual(made('document.title = "x"\nopen(1)\n$(2)\n'), []); assert.deepEqual(made("describe('it', () => { expect(made()) })\n"), ['made']);
+});
+test('shows the address of a web route', () => {
+  const M = E.analyze('@app.post("/api/login")\ndef login(req):\n    return 1\n\n@app.route("/pay/<int:id>", methods=["GET", "POST"])\n@needs_user\ndef pay(id):\n    return 2\n\n@app.websocket("/ws")\nasync def live(ws):\n    pass\n\n@cache\ndef plain():\n    return 3\n', 'py'); assert.deepEqual(M.nodes.slice(1).map(n => n.route), ['POST /api/login', 'GET POST /pay/<int:id>', 'socket /ws', undefined]);
+});
