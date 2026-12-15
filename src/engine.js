@@ -289,10 +289,13 @@ function locals(S, lang) {
 }
 
 const trimBlock = t => t.replace(/^([ \t]*\n)+/, '').replace(/\s+$/, '');
+/* what every line starts with, spaces or tabs exactly as they are in the file */
 function dedent(t) {
-  let k = Infinity; for (const l of t.split('\n')) if (l.trim()) k = Math.min(k, l.match(/^[ \t]*/)[0].length);
-  if (!isFinite(k)) k = 0; return [t.split('\n').map(l => l.slice(Math.min(k, l.match(/^[ \t]*/)[0].length))).join('\n'), k];
+  let p = null;
+  for (const l of t.split('\n')) if (l.trim()) { const w = /^[ \t]*/.exec(l)[0]; if (p === null) p = w; else { let k = 0; while (k < p.length && p[k] === w[k]) k++; p = p.slice(0, k); } }
+  p = p || ''; return [t.split('\n').map(l => cutPad(l, p)).join('\n'), p];
 }
+const cutPad = (l, p) => l.startsWith(p) ? l.slice(p.length) : l.trim() ? l : '';
 
 function analyze(src, lang) {
   src = src.replace(/\r\n?/g, '\n'); lang = lang || detect(src);
@@ -313,7 +316,7 @@ function analyze(src, lang) {
   for (const n of nodes) { if ((n.kind === 'fn' && !n.mem) || n.kind === 'class') top.set(n.name, n.id); if (n.kind === 'method' || n.mem) { if (!meth.has(n.name)) meth.set(n.name, []); meth.get(n.name).push(n.id); } }
   for (const n of nodes) {
     const t = n.parts.map(i => trimBlock(chunks[i].text)).filter(x => x.trim()).join('\n\n');
-    [n.text, n.indent] = n.kind === 'method' ? dedent(t) : [t, 0];
+    [n.text, n.indent] = n.kind === 'method' ? dedent(t) : [t, ''];
     n.toks = tokenize(n.text, lang);
     n.empty = !!n.bd && !src.slice(n.bd[0], n.bd[1]).replace(/\/\*[\s\S]*?\*\/|\/\/.*|#.*/g, '').replace(lang === 'py' ? /\b(pass|\.\.\.)\b|\.\.\./g : /$^/, '').replace(/[\s;]/g, '');
     n.rows = n.text ? n.text.split('\n').length : 1;
@@ -366,8 +369,13 @@ function analyze(src, lang) {
 
 /* put edited text back into the one flat file */
 function replaceNode(M, id, text) {
-  const n = M.nodes[id], ch = M.chunks.map(c => c.text), pad = ' '.repeat(n.indent || 0);
-  const re = t => pad ? t.split('\n').map(l => l.trim() ? pad + l : l).join('\n') : t;
+  const n = M.nodes[id], ch = M.chunks.map(c => c.text), pad = n.indent || '';
+  /* lines that were not touched keep every space and tab they had */
+  const re = (old, t) => {
+    if (!pad) return t; const A = trimBlock(old).split('\n'), B = A.map(l => cutPad(l, pad)), N = t.split('\n'); let a = 0, x = A.length, y = N.length;
+    while (a < x && a < y && B[a] === N[a]) a++; while (x > a && y > a && B[x - 1] === N[y - 1]) { x--; y--; }
+    return [...A.slice(0, a), ...N.slice(a, y).map(l => l.trim() ? pad + l : l), ...A.slice(x)].join('\n');
+  };
   const wrap = (old, t) => { if (!old.trim()) return t ? (old.startsWith('\n') ? '\n\n' : '') + t + '\n' : old; return old.match(/^([ \t]*\n)*/)[0] + t + old.match(/\s*$/)[0]; };
   text = text.replace(/\s+$/, '');
   const live = n.parts.filter(i => ch[i].trim());
@@ -375,7 +383,7 @@ function replaceNode(M, id, text) {
     if (!n.parts.length) return text + '\n\n' + M.src;
     const i = M.lang === 'py' ? n.parts[n.parts.length - 1] : n.parts[0]; ch[i] = wrap(ch[i], text); return ch.join('');
   }
-  if (live.length === 1) { ch[live[0]] = wrap(ch[live[0]], re(text)); return ch.join(''); }
+  if (live.length === 1) { ch[live[0]] = wrap(ch[live[0]], re(ch[live[0]], text)); return ch.join(''); }
   const O = [], own = []; live.forEach((i, k) => { if (k) { O.push(''); own.push(i); } for (const l of trimBlock(ch[i]).split('\n')) { O.push(l); own.push(i); } });
   const N = text.split('\n'), same = (i, j) => O[i].trim() && O[i] === N[j], pairs = [[-1, -1]], tail = []; let a = 0, x = O.length, y = N.length;
   while (a < x && a < y && O[a] === N[a]) { if (O[a].trim()) pairs.push([a, a]); a++; }                       // the same at the top
