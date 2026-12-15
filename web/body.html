@@ -1,0 +1,29 @@
+<h1 class="vh">Code cube</h1>
+<div id="app">
+  <header>
+    <nav id="tabs" aria-label="Walls, front to back"></nav>
+    <div id="keys" hidden><button id="no">Cancel</button><div id="sym"></div><button id="ok">Done</button></div>
+  </header>
+  <main id="stage" tabindex="0" aria-label="Code cube" aria-describedby="hint"><div id="world"><div id="cube"><div id="block"></div></div></div></main>
+  <div id="low">
+    <p id="hint" aria-live="polite"></p>
+    <section id="play" aria-label="Replay of the last run" hidden>
+      <div id="say"><p id="words"></p><button id="x" aria-label="Close replay">×</button></div>
+      <div id="scrub"><button id="pp">Pause</button><input id="time" type="range" min="0" max="1000" value="0" aria-label="Moment in the run"></div>
+    </section>
+  </div>
+  <footer id="bar"><button id="out">Out</button><button id="in">In</button><button id="turn">Turn</button><button id="edit">Edit</button><button id="fileb">File</button><button id="run">Run</button></footer>
+</div>
+<dialog id="file" aria-labelledby="ft">
+  <header><h2 id="ft">Put your own code in</h2><button class="btn line" id="shut">Close</button></header>
+  <form id="findf"><h3><label for="find">Go to a name</label></h3><div class="row"><input id="find" list="names" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="addUp"><datalist id="names"></datalist><button class="btn">Go</button></div></form>
+  <section id="ai" hidden><h3>Start from an idea</h3>
+    <form id="ideaf"><input id="idea" maxlength="800" autocomplete="off" aria-label="What should it do?" placeholder="Split a dinner bill six ways with tips"><button class="btn go">Build it with Claude</button></form></section>
+  <h3 id="fh">This cube as one normal file</h3>
+  <p id="fp">Paste over it to build a cube from your own code. JavaScript runs here. Python gets a cube too, but Run skips it for now.</p>
+  <textarea id="flat" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="The whole program as one file"></textarea>
+  <div class="row"><button class="btn" id="build">Build the cube</button><button class="btn line" id="copy">Copy</button><button class="btn line" id="save" hidden>Save file</button><button class="btn line" id="undo" hidden>Undo last change</button></div>
+  <section id="exs"><h3>Examples</h3>
+  <div class="row"><button class="btn line" id="exa">Pizza order</button><button class="btn line" id="exb">Blank front wall</button><claude-share></claude-share></div></section>
+</dialog>
+<dialog id="sure" aria-labelledby="sureq"><h2 id="sureq">Run it for real?</h2><p>It runs on this device, the same as typing it in the terminal. It can change files and go online.</p><form method="dialog" class="row"><button class="btn go" value="yes">Run it</button><button class="btn line" value="no">Cancel</button></form></dialog>
